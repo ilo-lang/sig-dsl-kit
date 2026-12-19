@@ -1,0 +1,50 @@
+{
+  "schema": "wake-gate/v1",
+  "id": "pir-hallway-motion",
+  "version": 1,
+  "description": "Wake Sentinel triage agent when confident hallway motion occurs while armed",
+  "event_source": "sensor",
+  "when": {
+    "read": "payload.confidence",
+    "op": "gte",
+    "value": 0.85,
+    "and": [
+      {
+        "read": "state.armed",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "read": "payload.tags.len()",
+        "op": "gte",
+        "value": 1
+      }
+    ]
+  },
+  "quiet_window_s": 300,
+  "extract": [
+    {
+      "as": "zone",
+      "read": "payload.zone",
+      "default": "unknown"
+    },
+    {
+      "as": "confidence",
+      "read": "payload.confidence"
+    },
+    {
+      "as": "device_id",
+      "read": "meta.device_id"
+    },
+    {
+      "as": "primary_tag",
+      "read": "payload.tags[0]"
+    }
+  ],
+  "emit": {
+    "action": "wake_agent",
+    "severity": "high",
+    "channel": "agent:sentinel",
+    "tags": ["motion", "hallway"]
+  }
+}

@@ -1,0 +1,501 @@
+{
+  "vectors": [
+    {
+      "id": "p01-empty",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P002",
+      "input": "",
+      "note": "Empty input"
+    },
+    {
+      "id": "p02-whitespace-only",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P002",
+      "input": "   \n\t  ",
+      "note": "Whitespace-only input"
+    },
+    {
+      "id": "p03-truncated-object",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\"schema\":\"wake-gate/v1\"",
+      "note": "Unclosed JSON object"
+    },
+    {
+      "id": "p04-trailing-comma-obj",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\"schema\":\"wake-gate/v1\",}",
+      "note": "Trailing comma in object"
+    },
+    {
+      "id": "p05-trailing-comma-arr",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\"tags\":[\"a\",]}",
+      "note": "Trailing comma in array"
+    },
+    {
+      "id": "p06-inline-comment",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\n// disallowed comment\n\"schema\":\"wake-gate/v1\"}",
+      "note": "JS line comment in JSON"
+    },
+    {
+      "id": "p07-single-quotes",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{'schema':'wake-gate/v1'}",
+      "note": "Single-quoted JSON"
+    },
+    {
+      "id": "p08-leading-zero-num",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\"version\":01}",
+      "note": "Leading zero in number"
+    },
+    {
+      "id": "p09-duplicate-key-plain",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P004",
+      "input": "{\"schema\":\"wake-gate/v1\",\"id\":\"a\",\"id\":\"b\"}",
+      "note": "Duplicate key"
+    },
+    {
+      "id": "p10-duplicate-key-escaped",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P004",
+      "input": "{\"schema\":\"wake-gate/v1\",\"id\":\"a\",\"i\\u0064\":\"b\"}",
+      "note": "Duplicate key after Unicode escape decode"
+    },
+    {
+      "id": "p11-max-depth-34",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P005",
+      "input": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "note": "Container nesting depth > 32"
+    },
+    {
+      "id": "p12-trailing-garbage",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P006",
+      "input": "{\"schema\":\"wake-gate/v1\"} trailing",
+      "note": "Trailing non-whitespace tokens"
+    },
+    {
+      "id": "p13-nan-literal",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P007",
+      "input": "{\"version\":NaN}",
+      "note": "Non-finite NaN literal"
+    },
+    {
+      "id": "p14-infinity-literal",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P007",
+      "input": "{\"version\":Infinity}",
+      "note": "Non-finite Infinity literal"
+    },
+    {
+      "id": "s01-root-array",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S001",
+      "input": "[1,2,3]",
+      "note": "Root JSON value is array, not object"
+    },
+    {
+      "id": "s02-missing-schema",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S002",
+      "input": "{\"id\":\"rule-a\"}",
+      "note": "Missing schema discriminator"
+    },
+    {
+      "id": "s03-unknown-schema",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S002",
+      "input": "{\"schema\":\"unknown/v9\"}",
+      "note": "Unregistered schema id"
+    },
+    {
+      "id": "s04-wg-missing-when",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S003",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Wake-gate missing required `when`"
+    },
+    {
+      "id": "s05-wg-extra-property",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S004",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}, \"extra_key\": 1}",
+      "note": "Wake-gate disallowed additional property"
+    },
+    {
+      "id": "s06-wg-version-string",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S005",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": \"1\", \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Wake-gate version string instead of int"
+    },
+    {
+      "id": "s07-wg-version-float",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S008",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1.5, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Wake-gate non-integer float version"
+    },
+    {
+      "id": "s08-wg-quiet-negative",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S008",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": -5, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Negative quiet_window_s"
+    },
+    {
+      "id": "s09-wg-bad-event-source",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"email\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Invalid event_source enum"
+    },
+    {
+      "id": "s10-wg-uppercase-id",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S007",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"BadRuleId\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Uppercase id violating pattern"
+    },
+    {
+      "id": "s11-wg-empty-extract",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S009",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Empty extract array (minItems: 1)"
+    },
+    {
+      "id": "s12-wg-too-many-and",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S009",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5, \"and\": [{\"read\": \"payload.f0\", \"op\": \"exists\"}, {\"read\": \"payload.f1\", \"op\": \"exists\"}, {\"read\": \"payload.f2\", \"op\": \"exists\"}, {\"read\": \"payload.f3\", \"op\": \"exists\"}, {\"read\": \"payload.f4\", \"op\": \"exists\"}]}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "when.and exceeds maxItems 4"
+    },
+    {
+      "id": "s13-ho-missing-checks",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S003",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}]}",
+      "note": "Handoff missing required `checks`"
+    },
+    {
+      "id": "s14-ho-extra-task-field",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S004",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\", \"priority\": \"p0\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Handoff extra field on task"
+    },
+    {
+      "id": "s15-ho-bad-status",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"paused\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Invalid handoff status enum"
+    },
+    {
+      "id": "s16-ho-bad-file-digest",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S007",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\", \"digest\": \"ZZZZZZZZ\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Non-hex file digest"
+    },
+    {
+      "id": "m01-read-unknown-root",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M001",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"env.SECRET_KEY\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Disallowed read root `env`"
+    },
+    {
+      "id": "m02-read-python-eval",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"eval(\\\"1+1\\\")\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Python eval() injection"
+    },
+    {
+      "id": "m03-read-python-import",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"__import__('os').system('id')\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Python __import__ injection"
+    },
+    {
+      "id": "m04-read-shell-semicolon",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.x; rm -rf /\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Shell semicolon command injection"
+    },
+    {
+      "id": "m05-read-shell-dollar",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"$(whoami)\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Shell $() command substitution"
+    },
+    {
+      "id": "m06-read-shell-backtick",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.`id`\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Shell backtick injection"
+    },
+    {
+      "id": "m07-read-single-quote-sub",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload['secret']\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Single-quoted bracket key disallowed"
+    },
+    {
+      "id": "m08-read-double-quote-sub",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload[\\\"secret\\\"]\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Double-quoted bracket key disallowed"
+    },
+    {
+      "id": "m09-read-arbitrary-method",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items.pop()\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Arbitrary method call .pop()"
+    },
+    {
+      "id": "m10-read-len-with-arg",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items.len(1)\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": ".len() called with argument"
+    },
+    {
+      "id": "m11-read-whitespace",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.a b\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Whitespace inside read path"
+    },
+    {
+      "id": "m12-read-arithmetic",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.temp+1\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Arithmetic operator in read path"
+    },
+    {
+      "id": "m13-read-dunder-class",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.__class__\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Python dunder attribute traversal"
+    },
+    {
+      "id": "m14-read-proto-pollution",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.__proto__\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Prototype property traversal"
+    },
+    {
+      "id": "m15-read-negative-index",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items[-1]\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Negative array index"
+    },
+    {
+      "id": "m16-read-index-oob",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M008",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items[9999]\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Array index > 1024"
+    },
+    {
+      "id": "m17-read-index-leading-zero",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M008",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items[01]\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Array index with leading zero"
+    },
+    {
+      "id": "m18-read-depth-5",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M003",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.a.b.c.d.e\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Read path exceeds max depth 4"
+    },
+    {
+      "id": "m19-read-chain-after-len",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M004",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items.len().x\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Step chained after terminal .len()"
+    },
+    {
+      "id": "m20-read-chain-after-exists",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M004",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.a.exists().b\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Step chained after terminal .exists()"
+    },
+    {
+      "id": "m21-wg-exists-with-value",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M005",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"exists\", \"value\": true}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "`exists` op must omit value"
+    },
+    {
+      "id": "m22-wg-gt-with-string",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M005",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gt\", \"value\": \"high\"}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Numeric op `gt` given string"
+    },
+    {
+      "id": "m23-wg-len-with-negative",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M005",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.items.len()\", \"op\": \"gte\", \"value\": -1}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": ".len() compared to negative integer"
+    },
+    {
+      "id": "m24-wg-exists-path-bad-op",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M005",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.a.exists()\", \"op\": \"gt\", \"value\": 0}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": ".exists() paired with numeric op"
+    },
+    {
+      "id": "m25-wg-duplicate-extract",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M006",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}, {\"as\": \"score\", \"read\": \"payload.other\"}], \"emit\": {\"action\": \"wake_agent\", \"severity\": \"medium\", \"channel\": \"agent:ops\"}}",
+      "note": "Duplicate extract alias"
+    },
+    {
+      "id": "m26-wg-escalate-low",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M007",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"escalate\", \"severity\": \"low\", \"channel\": \"#ops\"}}",
+      "note": "`escalate` with low severity"
+    },
+    {
+      "id": "m27-wg-drop-critical",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M007",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"drop\", \"severity\": \"critical\", \"channel\": \"agent:ops\"}}",
+      "note": "`drop` with critical severity"
+    },
+    {
+      "id": "m28-wg-notify-no-channel",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M007",
+      "input": "{\"schema\": \"wake-gate/v1\", \"id\": \"rule-base\", \"version\": 1, \"event_source\": \"sensor\", \"when\": {\"read\": \"payload.score\", \"op\": \"gte\", \"value\": 0.5}, \"quiet_window_s\": 60, \"extract\": [{\"as\": \"score\", \"read\": \"payload.score\"}], \"emit\": {\"action\": \"notify_human\", \"severity\": \"high\"}}",
+      "note": "`notify_human` missing channel"
+    },
+    {
+      "id": "m29-ho-blank-title",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M009",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"   \", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Whitespace-only task title"
+    },
+    {
+      "id": "m30-ho-duplicate-fact",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M010",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}, {\"key\": \"port\", \"value\": 9090}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Duplicate fact key"
+    },
+    {
+      "id": "m31-ho-self-supersedes",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M011",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080, \"supersedes\": \"port\"}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Fact supersedes itself"
+    },
+    {
+      "id": "m32-ho-active-supersede-conflict",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M012",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}, {\"key\": \"port_v2\", \"value\": 9443, \"supersedes\": \"port\"}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Supersedes fact whose status is still active"
+    },
+    {
+      "id": "m33-ho-duplicate-decision",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M013",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [{\"id\": \"d1\", \"summary\": \"A\", \"status\": \"accepted\"}, {\"id\": \"d1\", \"summary\": \"B\", \"status\": \"rejected\"}], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Duplicate decision id"
+    },
+    {
+      "id": "m34-ho-blocked-no-open",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M015",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"blocked\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [{\"id\": \"b1\", \"summary\": \"Fixed\", \"severity\": \"low\", \"resolved\": true}], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Status blocked without unresolved blocker"
+    },
+    {
+      "id": "m35-ho-done-with-open-blocker",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M016",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"done\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [{\"id\": \"b1\", \"summary\": \"Still broken\", \"severity\": \"high\", \"resolved\": false}], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Status done with unresolved blocker"
+    },
+    {
+      "id": "m36-ho-path-traversal",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"../../etc/passwd\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Parent directory traversal in file path"
+    },
+    {
+      "id": "m37-ho-done-with-failed-check",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M020",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"done\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"ci\", \"outcome\": \"fail\"}]}",
+      "note": "Status done with failing check"
+    },
+    {
+      "id": "m38-ho-unknown-supersedes",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M011",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080, \"supersedes\": \"missing_fact\"}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Fact supersedes key not present in facts list"
+    },
+    {
+      "id": "m39-ho-duplicate-blocker",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M014",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [{\"id\": \"b1\", \"summary\": \"First\", \"severity\": \"low\"}, {\"id\": \"b1\", \"summary\": \"Second\", \"severity\": \"medium\"}], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Duplicate blocker id"
+    },
+    {
+      "id": "m40-ho-duplicate-file",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M018",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}, {\"path\": \"src/main.rs\", \"action\": \"read\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}]}",
+      "note": "Duplicate file path"
+    },
+    {
+      "id": "m41-ho-duplicate-check",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M019",
+      "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}, {\"name\": \"unit\", \"outcome\": \"skip\"}]}",
+      "note": "Duplicate check name"
+    }
+  ]
+}

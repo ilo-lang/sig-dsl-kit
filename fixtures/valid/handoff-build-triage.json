@@ -1,0 +1,68 @@
+{
+  "schema": "handoff/v1",
+  "id": "codec-crc-triage",
+  "version": 1,
+  "comment": "Handoff after fixing CRC framing and switching listener port",
+  "task": {
+    "id": "SIG-104",
+    "title": "Verify wire CRC framing and migrate telemetry port",
+    "from_agent": "builder-rust",
+    "to_agent": "reviewer-qa",
+    "next_action": "Run integration fuzz test against port 9443 and sign receipt"
+  },
+  "status": "ready_for_review",
+  "facts": [
+    {
+      "key": "listen_port_old",
+      "value": 8080,
+      "status": "superseded"
+    },
+    {
+      "key": "listen_port",
+      "value": 9443,
+      "status": "active",
+      "supersedes": "listen_port_old"
+    },
+    {
+      "key": "wire_magic",
+      "value": "SDSL"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-crc32",
+      "summary": "Keep IEEE CRC-32 trailer over header and payload",
+      "status": "accepted",
+      "rationale": "Zero extra crate dependencies and catches 1-bit wire corruption"
+    },
+    {
+      "id": "d-base64-wire",
+      "summary": "Send base64 binary directly in LLM prompts",
+      "status": "rejected",
+      "rationale": "Base64 inflates cl100k_base tokens versus SIG v7 text rows"
+    }
+  ],
+  "blockers": [
+    {
+      "id": "b-port-clash",
+      "summary": "Local port 8080 clashed with proxy",
+      "severity": "medium",
+      "owner": "builder-rust",
+      "resolved": true
+    }
+  ],
+  "files": [
+    {
+      "path": "crates/sig-dsl-core/src/wire.rs",
+      "action": "modified",
+      "digest": "9f86d081884c7d65"
+    }
+  ],
+  "checks": [
+    {
+      "name": "cargo-test-wire",
+      "outcome": "pass",
+      "detail": "18 wire round-trip and tamper tests green"
+    }
+  ]
+}

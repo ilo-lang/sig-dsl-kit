@@ -1,0 +1,62 @@
+{
+  "schema": "handoff/v1",
+  "id": "multi-hop-ops-complete",
+  "version": 1,
+  "task": {
+    "id": "HOP-004",
+    "title": "Multi-hop sales, schedule, host rollup, and record normalisation",
+    "from_agent": "worker-hop4",
+    "to_agent": "coordinator",
+    "next_action": "Archive artefacts and publish signed receipt"
+  },
+  "status": "done",
+  "facts": [
+    {
+      "key": "hops_completed",
+      "value": 4
+    },
+    {
+      "key": "sales_threshold",
+      "value": 50
+    },
+    {
+      "key": "overlap_min",
+      "value": 60
+    },
+    {
+      "key": "healthy_hosts",
+      "value": 3
+    },
+    {
+      "key": "avg_age",
+      "value": 24
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-blank-name",
+      "summary": "Coerce blank record names to literal unknown after trim",
+      "status": "accepted"
+    }
+  ],
+  "blockers": [],
+  "files": [
+    {
+      "path": "artefacts/schedule-window.ilo",
+      "action": "keep",
+      "digest": "e3b0c44298fc1c14"
+    },
+    {
+      "path": "artefacts/record-normalize.ilo",
+      "action": "keep",
+      "digest": "a665a45920422f9d"
+    }
+  ],
+  "checks": [
+    {
+      "name": "roundtrip-fidelity",
+      "outcome": "pass",
+      "detail": "All 4 hop outputs verified losslessly"
+    }
+  ]
+}

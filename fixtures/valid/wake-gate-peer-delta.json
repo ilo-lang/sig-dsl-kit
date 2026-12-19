@@ -1,0 +1,44 @@
+{
+  "schema": "wake-gate/v1",
+  "id": "peer-delta-critical",
+  "version": 1,
+  "comment": "Escalate urgent peer health deltas with 60s suppression",
+  "event_source": "peer",
+  "when": {
+    "read": "payload.health",
+    "op": "in",
+    "value": ["degraded", "down"],
+    "and": [
+      {
+        "read": "event.region",
+        "op": "contains",
+        "value": "eu-"
+      },
+      {
+        "read": "payload.reason",
+        "op": "exists"
+      }
+    ]
+  },
+  "quiet_window_s": 60,
+  "extract": [
+    {
+      "as": "peer_id",
+      "read": "meta.sender"
+    },
+    {
+      "as": "health",
+      "read": "payload.health"
+    },
+    {
+      "as": "reason",
+      "read": "payload.reason"
+    }
+  ],
+  "emit": {
+    "action": "escalate",
+    "severity": "critical",
+    "channel": "pager:oncall",
+    "tags": ["peer", "availability"]
+  }
+}

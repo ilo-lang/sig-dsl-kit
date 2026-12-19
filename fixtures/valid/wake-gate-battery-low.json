@@ -1,0 +1,41 @@
+{
+  "schema": "wake-gate/v1",
+  "id": "node-battery-low",
+  "version": 2,
+  "description": "Notify hardware ops when edge node battery drops under 3.35V",
+  "event_source": "sensor",
+  "when": {
+    "read": "payload.battery.volts",
+    "op": "lt",
+    "value": 3.35,
+    "and": [
+      {
+        "read": "payload.battery.charging.exists()",
+        "op": "eq",
+        "value": true
+      }
+    ]
+  },
+  "quiet_window_s": 3600,
+  "extract": [
+    {
+      "as": "node_id",
+      "read": "meta.node_id"
+    },
+    {
+      "as": "volts",
+      "read": "payload.battery.volts"
+    },
+    {
+      "as": "charging",
+      "read": "payload.battery.charging",
+      "default": false
+    }
+  ],
+  "emit": {
+    "action": "notify_human",
+    "severity": "medium",
+    "channel": "#ops-hardware",
+    "tags": ["power", "edge"]
+  }
+}

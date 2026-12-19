@@ -1,0 +1,61 @@
+{
+  "schema": "handoff/v1",
+  "id": "schema-migration-blocked",
+  "version": 2,
+  "task": {
+    "id": "OPS-219",
+    "title": "Roll out wake-gate/v1 edge filter policy to eu-west nodes",
+    "from_agent": "ops-planner",
+    "to_agent": "infra-lead",
+    "next_action": "Provision external HMAC key outside repo on eu-west-2 runner"
+  },
+  "status": "blocked",
+  "facts": [
+    {
+      "key": "target_region",
+      "value": "eu-west-2"
+    },
+    {
+      "key": "hmac_key_in_repo_safe",
+      "value": false,
+      "status": "refuted"
+    },
+    {
+      "key": "node_count",
+      "value": 14
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-ext-key",
+      "summary": "Require 0600 key at ~/.ilo/sig-dsl-receipt.key outside project root",
+      "status": "accepted"
+    }
+  ],
+  "blockers": [
+    {
+      "id": "b-missing-key",
+      "summary": "eu-west-2 deploy runner lacks provisioned external receipt key",
+      "severity": "critical",
+      "owner": "infra-lead",
+      "resolved": false
+    }
+  ],
+  "files": [
+    {
+      "path": "schemas/wake-gate.v1.schema.json",
+      "action": "keep"
+    }
+  ],
+  "checks": [
+    {
+      "name": "receipt-boundary-test",
+      "outcome": "pass"
+    },
+    {
+      "name": "eu-west-smoke",
+      "outcome": "pending",
+      "detail": "Waiting for b-missing-key"
+    }
+  ]
+}
