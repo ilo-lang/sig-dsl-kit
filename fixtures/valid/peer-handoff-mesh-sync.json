@@ -1,0 +1,83 @@
+{
+  "schema": "peer-handoff/v1",
+  "id": "mesh-tls-cutover",
+  "comment": "Live handoff between networking and security agents during staging TLS cutover.",
+  "from_session": "net-worker@spark1#4201",
+  "to_session": "sec-reviewer@spark3#8819",
+  "status": "blocked",
+  "active_facts": [
+    {
+      "key": "metrics_port_active",
+      "value": 9443,
+      "source": "ss -tlnp on staging-gw-01"
+    },
+    {
+      "key": "tls_min_version",
+      "value": "1.3",
+      "source": "config/metrics.toml"
+    },
+    {
+      "key": "crc_verified",
+      "value": true,
+      "source": "cargo test --workspace --offline"
+    }
+  ],
+  "superseded_claims": [
+    {
+      "key": "metrics_port_legacy",
+      "value": 8080,
+      "disposition": "superseded",
+      "reason": "Port 8080 clashed with local ingress health proxy; migrated to 9443.",
+      "replaced_by": "metrics_port_active"
+    },
+    {
+      "key": "wire_decoder_leak",
+      "value": true,
+      "disposition": "refuted",
+      "reason": "Heap profiling over 50k frames confirmed steady 1.8 MiB RSS with zero leak."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-enforce-tls13",
+      "summary": "Require TLS 1.3 on metrics listener",
+      "status": "accepted",
+      "rationale": "Compliance baseline forbids plaintext HTTP and TLS 1.2."
+    },
+    {
+      "id": "d-plaintext-fallback",
+      "summary": "Keep port 8080 plaintext fallback open during rollout",
+      "status": "rejected",
+      "rationale": "Exposes unencrypted telemetry headers on shared bridge network."
+    }
+  ],
+  "open_blockers": [
+    {
+      "id": "b-port-clash",
+      "summary": "Port 8080 conflicted with ingress health probe",
+      "resolved": true,
+      "owner": "net-worker@spark1#4201"
+    },
+    {
+      "id": "b-san-cert",
+      "summary": "Staging SAN certificate missing metrics.internal DNS entry",
+      "resolved": false,
+      "owner": "sec-reviewer@spark3#8819"
+    }
+  ],
+  "verified_files": [
+    {
+      "path": "config/metrics.toml",
+      "sha256_prefix": "9f86d081884c7d65",
+      "check_status": "verified"
+    },
+    {
+      "path": "crates/sig-dsl-core/src/wire.rs",
+      "check_status": "pass"
+    }
+  ],
+  "next_actions": [
+    "Re-issue staging SAN certificate including metrics.internal",
+    "Run TLS 1.3 handshake smoke check against port 9443"
+  ]
+}

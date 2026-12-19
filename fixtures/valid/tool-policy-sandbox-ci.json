@@ -1,0 +1,47 @@
+{
+  "schema": "tool-policy/v1",
+  "id": "ci-sandbox-runner",
+  "description": "Least-privilege execution policy for offline Rust verification subagents.",
+  "comment": "Wave 2 Track B reference policy.",
+  "subject": "agent:ci-verifier",
+  "allow_hosts": [
+    "spark1.tail1af4ee.ts.net:8888",
+    "spark3.tail1af4ee.ts.net:8888",
+    "127.0.0.1:8888"
+  ],
+  "allow_paths": [
+    "crates/sig-dsl-core",
+    "crates/sig-dsl-cli",
+    "fixtures/valid",
+    "fixtures/invalid",
+    "schemas"
+  ],
+  "allow_commands": [
+    "cargo test",
+    "cargo build",
+    "sig-dsl check",
+    "git status",
+    "git diff"
+  ],
+  "max_steps": 120,
+  "max_tokens": 250000,
+  "rate_per_min": 30,
+  "audit_filters": [
+    {
+      "read": "payload.tool",
+      "op": "in",
+      "value": ["run_command", "write_file", "edit_file"]
+    },
+    {
+      "read": "payload.args.len()",
+      "op": "gte",
+      "value": 1
+    },
+    {
+      "read": "meta.elevated",
+      "op": "eq",
+      "value": true
+    }
+  ],
+  "on_violation": "halt"
+}

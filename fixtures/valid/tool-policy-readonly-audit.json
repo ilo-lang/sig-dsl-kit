@@ -1,0 +1,29 @@
+{
+  "schema": "tool-policy/v1",
+  "id": "readonly-audit-agent",
+  "subject": "role:auditor",
+  "allow_hosts": [],
+  "allow_paths": [
+    "schemas",
+    "fixtures/valid"
+  ],
+  "allow_commands": [
+    "sig-dsl check",
+    "sig-dsl stats"
+  ],
+  "max_steps": 40,
+  "max_tokens": 64000,
+  "rate_per_min": 20,
+  "audit_filters": [
+    {
+      "read": "event.action",
+      "op": "contains",
+      "value": "write"
+    },
+    {
+      "read": "payload.target",
+      "op": "exists"
+    }
+  ],
+  "on_violation": "deny"
+}

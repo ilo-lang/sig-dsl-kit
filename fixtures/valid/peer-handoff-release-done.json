@@ -1,0 +1,56 @@
+{
+  "schema": "peer-handoff/v1",
+  "id": "wave2-schema-release",
+  "from_session": "trackb-builder@Hades#3650",
+  "to_session": "coordinator@Hades#0001",
+  "status": "done",
+  "active_facts": [
+    {
+      "key": "schema_count",
+      "value": 4,
+      "source": "ls schemas/*.json"
+    },
+    {
+      "key": "negative_vectors_green",
+      "value": true,
+      "source": "cargo test --workspace --offline"
+    }
+  ],
+  "superseded_claims": [
+    {
+      "key": "schema_count_wave1",
+      "value": 2,
+      "disposition": "superseded",
+      "reason": "Added peer-handoff/v1 and tool-policy/v1 in Wave 2.",
+      "replaced_by": "schema_count"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-pure-stdlib-mcp",
+      "summary": "Implement sig-dsl mcp over stdio with zero extra network crates",
+      "status": "accepted",
+      "rationale": "Preserves deterministic offline Cargo builds and small attack surface."
+    }
+  ],
+  "open_blockers": [
+    {
+      "id": "b-base64-offline",
+      "summary": "Base64 crate unavailable in offline Cargo cache",
+      "resolved": true,
+      "owner": "trackb-builder@Hades#3650"
+    }
+  ],
+  "verified_files": [
+    {
+      "path": "schemas/peer-handoff.v1.schema.json",
+      "sha256_prefix": "abcdef0123456789",
+      "check_status": "pass"
+    },
+    {
+      "path": "crates/sig-dsl-cli/src/mcp.rs",
+      "check_status": "verified"
+    }
+  ],
+  "next_actions": []
+}

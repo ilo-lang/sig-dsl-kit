@@ -7,7 +7,7 @@ use sig_dsl_core::model::Document;
 use sig_dsl_core::normalize::{content_digest, normalize_document, to_canonical_json};
 use sig_dsl_core::read::{eval_read, parse_read};
 use sig_dsl_core::receipt::{
-    load_external_key_from_path, sign_receipt, verify_receipt, ReceiptError,
+    load_external_key_from_path, sign_receipt, verify_receipt, verify_receipt_wire, ReceiptError,
 };
 use sig_dsl_core::wire::{
     crc32_ieee, decode_sig_text, decode_wire, encode_sig_text, encode_wire, encoding_id, WireError,
@@ -46,8 +46,8 @@ fn locked_negative_refusal_vectors_all_match_exact_stage_and_code() {
     let parsed: InvalidVectorFile = serde_json::from_str(&raw).expect("parse cases.json");
 
     assert!(
-        parsed.vectors.len() >= 45,
-        "expected >= 45 negative vectors, found {}",
+        parsed.vectors.len() >= 102,
+        "expected >= 102 negative vectors, found {}",
         parsed.vectors.len()
     );
 
@@ -98,11 +98,11 @@ fn locked_negative_refusal_vectors_all_match_exact_stage_and_code() {
         }
     }
 
-    assert!(parse_n >= 10, "expected >= 10 parse vectors, got {parse_n}");
-    assert!(schema_n >= 12, "expected >= 12 schema vectors, got {schema_n}");
+    assert!(parse_n >= 16, "expected >= 16 parse vectors, got {parse_n}");
+    assert!(schema_n >= 26, "expected >= 26 schema vectors, got {schema_n}");
     assert!(
-        semantic_n >= 25,
-        "expected >= 25 semantic vectors, got {semantic_n}"
+        semantic_n >= 70,
+        "expected >= 70 semantic vectors, got {semantic_n}"
     );
 }
 
@@ -138,7 +138,7 @@ fn valid_fixtures_compile_roundtrip_wire_sig_text_and_human() {
         .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
         .collect();
     entries.sort();
-    assert!(entries.len() >= 6, "expected >= 6 valid fixtures");
+    assert!(entries.len() >= 10, "expected >= 10 valid fixtures");
 
     for path in entries {
         let raw = fs::read_to_string(&path).expect("read valid fixture");
@@ -202,6 +202,49 @@ fn valid_fixtures_compile_roundtrip_wire_sig_text_and_human() {
                 }
                 for c in &h.checks {
                     assert!(human_from_wire.contains(&c.name));
+                }
+            }
+            Document::PeerHandoff(p) => {
+                assert!(human_from_wire.contains(&p.id));
+                assert!(human_from_wire.contains(&p.from_session));
+                assert!(human_from_wire.contains(&p.to_session));
+                for f in &p.active_facts {
+                    assert!(human_from_wire.contains(&f.key));
+                    assert!(human_from_wire.contains(&f.source));
+                }
+                for c in &p.superseded_claims {
+                    assert!(human_from_wire.contains(&c.key));
+                    assert!(human_from_wire.contains(&c.reason));
+                }
+                for d in &p.decisions {
+                    assert!(human_from_wire.contains(&d.summary));
+                    assert!(human_from_wire.contains(&d.rationale));
+                }
+                for b in &p.open_blockers {
+                    assert!(human_from_wire.contains(&b.summary));
+                }
+                for f in &p.verified_files {
+                    assert!(human_from_wire.contains(&f.path));
+                }
+                for a in &p.next_actions {
+                    assert!(human_from_wire.contains(a));
+                }
+            }
+            Document::ToolPolicy(t) => {
+                assert!(human_from_wire.contains(&t.id));
+                assert!(human_from_wire.contains(&t.subject));
+                assert!(human_from_wire.contains(t.on_violation.as_str()));
+                for h in &t.allow_hosts {
+                    assert!(human_from_wire.contains(h));
+                }
+                for p in &t.allow_paths {
+                    assert!(human_from_wire.contains(p));
+                }
+                for c in &t.allow_commands {
+                    assert!(human_from_wire.contains(c));
+                }
+                for pred in &t.audit_filters {
+                    assert!(human_from_wire.contains(&pred.read.to_string()));
                 }
             }
         }
@@ -655,6 +698,124 @@ fn all_predicate_operators_evaluate_deterministically() {
             *expected,
             "operator `{op}` on `{read}` gave unexpected result"
         );
+    }
+}
+
+#[test]
+fn peer_handoff_and_tool_policy_canonical_invariance_crc_and_receipts() {
+    // 1. peer-handoff/v1 canonical invariance (key order, comment stripping, collection sorting)
+    let ph_a = r#"{
+      "schema": "peer-handoff/v1",
+      "id": "ph-inv-demo",
+      "comment": "draft comment A",
+      "from_session": "s1@host#1",
+      "to_session": "s2@host#2",
+      "status": "handoff",
+      "active_facts": [
+        {"key": "z_num", "value": 1, "source": "unit"},
+        {"key": "a_flag", "value": true, "source": "cli"}
+      ],
+      "superseded_claims": [
+        {"key": "old_b", "value": 2, "disposition": "superseded", "reason": "bumped", "replaced_by": "z_num"},
+        {"key": "old_a", "value": false, "disposition": "refuted", "reason": "disproved"}
+      ],
+      "decisions": [
+        {"id": "d2", "summary": "Skip cache", "status": "rejected", "rationale": "Stale risk"},
+        {"id": "d1", "summary": "Use CRC-32", "status": "accepted", "rationale": "Fail closed"}
+      ],
+      "open_blockers": [
+        {"id": "b2", "summary": "Cert pending", "resolved": false, "owner": "s2@host#2"},
+        {"id": "b1", "summary": "Old bug", "resolved": true}
+      ],
+      "verified_files": [
+        {"path": "src/z.rs", "check_status": "pass"},
+        {"path": "src/a.rs", "sha256_prefix": "0123456789abcdef"}
+      ],
+      "next_actions": ["Step one", "Step two"]
+    }"#;
+
+    let ph_b = r#"{"next_actions":["Step one","Step two"],"verified_files":[{"sha256_prefix":"0123456789abcdef","path":"src/a.rs"},{"check_status":"pass","path":"src/z.rs"}],"open_blockers":[{"resolved":true,"summary":"Old bug","id":"b1"},{"owner":"s2@host#2","resolved":false,"summary":"Cert pending","id":"b2"}],"decisions":[{"rationale":"Fail closed","status":"accepted","summary":"Use CRC-32","id":"d1"},{"rationale":"Stale risk","status":"rejected","summary":"Skip cache","id":"d2"}],"superseded_claims":[{"reason":"disproved","disposition":"refuted","value":false,"key":"old_a"},{"replaced_by":"z_num","reason":"bumped","disposition":"superseded","value":2,"key":"old_b"}],"active_facts":[{"source":"cli","value":true,"key":"a_flag"},{"source":"unit","value":1,"key":"z_num"}],"status":"handoff","to_session":"s2@host#2","from_session":"s1@host#1","id":"ph-inv-demo","schema":"peer-handoff/v1"}"#;
+
+    let d_ph_a = compile_json(ph_a).expect("ph_a valid");
+    let d_ph_b = compile_json(ph_b).expect("ph_b valid");
+    assert_eq!(content_digest(&d_ph_a), content_digest(&d_ph_b));
+    assert_eq!(encode_wire(&d_ph_a), encode_wire(&d_ph_b));
+    assert_eq!(render_human(&d_ph_a), render_human(&d_ph_b));
+
+    // Typed numeric distinction on peer-handoff/v1: 1 vs 1.0, and 0.0 vs -0.0
+    let ph_float = ph_b.replace(r#""value":1"#, r#""value":1.0"#);
+    assert_ne!(
+        content_digest(&d_ph_b),
+        content_digest(&compile_json(&ph_float).unwrap())
+    );
+    let ph_pz = ph_b.replace(r#""value":1"#, r#""value":0.0"#);
+    let ph_nz = ph_b.replace(r#""value":1"#, r#""value":-0.0"#);
+    assert_ne!(
+        content_digest(&compile_json(&ph_pz).unwrap()),
+        content_digest(&compile_json(&ph_nz).unwrap())
+    );
+
+    // 2. tool-policy/v1 canonical invariance (set deduplication, key order, comment/description stripping)
+    let tp_a = r#"{
+      "schema": "tool-policy/v1",
+      "id": "tp-inv-demo",
+      "description": "Original policy description",
+      "comment": "Note 1",
+      "subject": "agent:tester",
+      "allow_hosts": ["spark3.tail1af4ee.ts.net:8888", "spark1.tail1af4ee.ts.net:8888", "spark3.tail1af4ee.ts.net:8888"],
+      "allow_paths": ["schemas", "crates/sig-dsl-core", "schemas"],
+      "allow_commands": ["git status", "cargo test", "git status"],
+      "max_steps": 60,
+      "max_tokens": 120000,
+      "rate_per_min": 20,
+      "audit_filters": [
+        {"read": "payload.tool", "op": "in", "value": ["write_file", "run_command", "write_file"]},
+        {"read": "meta.elevated", "op": "eq", "value": true}
+      ],
+      "on_violation": "halt"
+    }"#;
+    let tp_b = r#"{"on_violation":"halt","audit_filters":[{"value":true,"op":"eq","read":"meta.elevated"},{"value":["run_command","write_file"],"op":"in","read":"payload.tool"}],"rate_per_min":20,"max_tokens":120000,"max_steps":60,"allow_commands":["cargo test","git status"],"allow_paths":["crates/sig-dsl-core","schemas"],"allow_hosts":["spark1.tail1af4ee.ts.net:8888","spark3.tail1af4ee.ts.net:8888"],"subject":"agent:tester","id":"tp-inv-demo","schema":"tool-policy/v1","description":"Rewritten description"}"#;
+
+    let d_tp_a = compile_json(tp_a).expect("tp_a valid");
+    let d_tp_b = compile_json(tp_b).expect("tp_b valid");
+    assert_eq!(content_digest(&d_tp_a), content_digest(&d_tp_b));
+    assert_eq!(encode_wire(&d_tp_a), encode_wire(&d_tp_b));
+    assert_eq!(render_human(&d_tp_a), render_human(&d_tp_b));
+
+    // ToolPolicy audit_filters evaluation via read.rs
+    let Document::ToolPolicy(ref tp_doc) = d_tp_b else {
+        panic!("expected tool policy");
+    };
+    assert!(tp_doc.matches_audit(&json!({"payload": {"tool": "run_command"}, "meta": {"elevated": false}})));
+    assert!(tp_doc.matches_audit(&json!({"payload": {"tool": "read_file"}, "meta": {"elevated": true}})));
+    assert!(!tp_doc.matches_audit(&json!({"payload": {"tool": "read_file"}, "meta": {"elevated": false}})));
+
+    // 3. Single-bit CRC-32 flip fail-closed AND receipt sign + verify_receipt + verify_receipt_wire on BOTH new schemas
+    let key = b"test-key-material-00000000000000";
+    for src in [ph_a, tp_a] {
+        let (receipt, wire) = sign_receipt(src, key).expect("sign receipt");
+        verify_receipt(&receipt, src, Some(&wire), key).expect("verify receipt with src+wire");
+        verify_receipt_wire(&receipt, &wire, key).expect("verify receipt directly from wire");
+
+        // Every single byte flip in SDSL wire fails CRC-32 AND fails verify_receipt_wire
+        for i in 0..wire.len() {
+            let mut flipped = wire.clone();
+            flipped[i] ^= 0x01;
+            assert!(decode_wire(&flipped).is_err(), "bit flip at {i} passed decode_wire");
+            assert!(
+                verify_receipt_wire(&receipt, &flipped, key).is_err(),
+                "bit flip at {i} passed verify_receipt_wire"
+            );
+        }
+
+        // Tampered HMAC fails closed
+        let mut bad_rec = receipt.clone();
+        let repl = if bad_rec.hmac_sha256.starts_with('0') { "1" } else { "0" };
+        bad_rec.hmac_sha256.replace_range(0..1, repl);
+        assert!(matches!(
+            verify_receipt_wire(&bad_rec, &wire, key),
+            Err(ReceiptError::HmacMismatch)
+        ));
     }
 }
 

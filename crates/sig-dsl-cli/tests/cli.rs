@@ -115,12 +115,22 @@ fn cli_check_normalize_encode_decode_render_eval_schema_stats_and_receipt() {
     assert_eq!(eval_bad_v["ok"], false);
     assert_eq!(eval_bad_v["diagnostic"]["code"], "DSL-M002");
 
-    // 5. schema wake-gate & handoff
-    for target in ["wake-gate", "handoff"] {
+    // 5. schema wake-gate, handoff, peer-handoff, tool-policy
+    for target in ["wake-gate", "handoff", "peer-handoff", "tool-policy"] {
         let sc = Command::new(bin_path()).args(["schema", target]).output().unwrap();
         assert!(sc.status.success());
         let sc_v: Value = serde_json::from_slice(&sc.stdout).unwrap();
         assert!(sc_v["$schema"].is_string());
+    }
+
+    // Check new schema fixtures via CLI
+    for rel in [
+        "fixtures/valid/peer-handoff-mesh-sync.json",
+        "fixtures/valid/tool-policy-sandbox-ci.json",
+    ] {
+        let p = root.join(rel);
+        let c = Command::new(bin_path()).args(["check", p.to_str().unwrap()]).output().unwrap();
+        assert!(c.status.success(), "check {rel} failed: {}", String::from_utf8_lossy(&c.stdout));
     }
 
     // 6. stats

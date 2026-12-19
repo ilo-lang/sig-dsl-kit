@@ -496,6 +496,293 @@
       "expected_code": "DSL-M019",
       "input": "{\"schema\": \"handoff/v1\", \"id\": \"handoff-base\", \"version\": 1, \"task\": {\"id\": \"T-1\", \"title\": \"Sample task\", \"from_agent\": \"a1\", \"to_agent\": \"a2\", \"next_action\": \"Verify build\"}, \"status\": \"in_progress\", \"facts\": [{\"key\": \"port\", \"value\": 8080}], \"decisions\": [], \"blockers\": [], \"files\": [{\"path\": \"src/main.rs\", \"action\": \"modified\"}], \"checks\": [{\"name\": \"unit\", \"outcome\": \"pass\"}, {\"name\": \"unit\", \"outcome\": \"skip\"}]}",
       "note": "Duplicate check name"
+    },
+    {
+      "id": "p15-ph-escaped-dup-key",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P004",
+      "input": "{\"schema\":\"peer-handoff/v1\",\"id\":\"ph-dup\",\"status\":\"done\",\"\\u0073tatus\":\"blocked\"}",
+      "note": "Duplicate key in peer-handoff/v1 after Unicode escape decoding"
+    },
+    {
+      "id": "p16-tp-unescaped-newline",
+      "expected_stage": "parse",
+      "expected_code": "DSL-P003",
+      "input": "{\"schema\":\"tool-policy/v1\",\"id\":\"tp-bad\",\"comment\":\"line1\nline2\"}",
+      "note": "Unescaped newline control char in tool-policy/v1 string"
+    },
+    {
+      "id": "s17-ph-missing-next-actions",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S003",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}]}",
+      "note": "peer-handoff/v1 missing required next_actions property"
+    },
+    {
+      "id": "s18-ph-unknown-prop",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S004",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"], \"priority\": \"urgent\"}",
+      "note": "peer-handoff/v1 unknown extra property rejected by additionalProperties: false"
+    },
+    {
+      "id": "s19-ph-bad-status-enum",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"failed\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "peer-handoff/v1 status outside allowed enum [in_progress, blocked, done, handoff]"
+    },
+    {
+      "id": "s20-ph-bad-disposition-enum",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [{\"key\": \"old_port\", \"value\": 8080, \"disposition\": \"stale\", \"reason\": \"Old\"}], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "peer-handoff/v1 superseded_claims disposition outside [superseded, refuted]"
+    },
+    {
+      "id": "s21-ph-bad-decision-status",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Wait\", \"status\": \"deferred\", \"rationale\": \"Later\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "peer-handoff/v1 decision status outside [accepted, rejected]"
+    },
+    {
+      "id": "s22-ph-bad-sha256-hex",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S007",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"Cargo.toml\", \"sha256_prefix\": \"zzzzzzzz\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "peer-handoff/v1 sha256_prefix contains non-hex characters"
+    },
+    {
+      "id": "s23-tp-missing-on-violation",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S003",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}]}",
+      "note": "tool-policy/v1 missing required on_violation field"
+    },
+    {
+      "id": "s24-tp-unknown-prop",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S004",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\", \"allow_env\": [\"HOME\"]}",
+      "note": "tool-policy/v1 unknown extra field rejected by additionalProperties: false"
+    },
+    {
+      "id": "s25-tp-max-steps-zero",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S008",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 0, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "tool-policy/v1 max_steps below minimum of 1"
+    },
+    {
+      "id": "s26-tp-bad-on-violation",
+      "expected_stage": "schema",
+      "expected_code": "DSL-S006",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"ignore\"}",
+      "note": "tool-policy/v1 on_violation outside [deny, alert, halt]"
+    },
+    {
+      "id": "m42-ph-contradictory-active-refuted",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M012",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [{\"key\": \"port_active\", \"value\": 9443, \"disposition\": \"refuted\", \"reason\": \"Disproved\"}], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Same fact key appears in both active_facts and refuted superseded_claims"
+    },
+    {
+      "id": "m43-ph-contradictory-active-superseded",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M012",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [{\"key\": \"port_active\", \"value\": 8080, \"disposition\": \"superseded\", \"reason\": \"Old value\"}], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Same fact key appears in both active_facts and superseded_claims"
+    },
+    {
+      "id": "m44-ph-duplicate-active-fact",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M010",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"a\"}, {\"key\": \"port_active\", \"value\": 8443, \"source\": \"b\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Duplicate key inside active_facts"
+    },
+    {
+      "id": "m45-ph-unknown-replaced-by",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M011",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [{\"key\": \"port_old\", \"value\": 8080, \"disposition\": \"superseded\", \"reason\": \"Moved\", \"replaced_by\": \"nonexistent_key\"}], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "superseded_claims replaced_by references missing active fact"
+    },
+    {
+      "id": "m46-ph-blocked-no-open-blocker",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M015",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"blocked\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [{\"id\": \"b1\", \"summary\": \"Already fixed\", \"resolved\": true}], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Status blocked with only resolved blockers"
+    },
+    {
+      "id": "m47-ph-done-with-open-blocker",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M016",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"done\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [{\"id\": \"b1\", \"summary\": \"Still open\", \"resolved\": false}], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": []}",
+      "note": "Status done with unresolved blocker"
+    },
+    {
+      "id": "m48-ph-done-with-failed-file",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M020",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"done\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"src/lib.rs\", \"check_status\": \"fail\"}], \"next_actions\": []}",
+      "note": "Status done with failing verified_files check_status"
+    },
+    {
+      "id": "m49-ph-abs-verified-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"/etc/passwd\", \"check_status\": \"verified\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Absolute file path in peer-handoff verified_files"
+    },
+    {
+      "id": "m50-ph-traversal-verified-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"../../secrets.env\", \"check_status\": \"verified\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Parent directory traversal in peer-handoff verified_files"
+    },
+    {
+      "id": "m51-ph-missing-file-verification",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M023",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"Cargo.toml\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "verified_files entry lacking both sha256_prefix and check_status"
+    },
+    {
+      "id": "m52-ph-handoff-self-session",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M024",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-a#1\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": [\"Run TLS smoke check\"]}",
+      "note": "Status handoff with identical from_session and to_session"
+    },
+    {
+      "id": "m53-ph-handoff-empty-next-actions",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M024",
+      "input": "{\"schema\": \"peer-handoff/v1\", \"id\": \"ph-base\", \"from_session\": \"agent-a#1\", \"to_session\": \"agent-b#2\", \"status\": \"handoff\", \"active_facts\": [{\"key\": \"port_active\", \"value\": 9443, \"source\": \"config/metrics.toml\"}], \"superseded_claims\": [], \"decisions\": [{\"id\": \"d1\", \"summary\": \"Keep TLS 1.3\", \"status\": \"accepted\", \"rationale\": \"Policy baseline\"}], \"open_blockers\": [], \"verified_files\": [{\"path\": \"config/metrics.toml\", \"check_status\": \"pass\"}], \"next_actions\": []}",
+      "note": "Non-done peer-handoff with empty next_actions"
+    },
+    {
+      "id": "m54-tp-wildcard-host-star",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M021",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"*\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Bare wildcard * in tool-policy allow_hosts"
+    },
+    {
+      "id": "m55-tp-wildcard-subdomain-host",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M021",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"*.github.com\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Subdomain wildcard *.github.com in tool-policy allow_hosts"
+    },
+    {
+      "id": "m56-tp-host-with-scheme",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M021",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"https://api.github.com/v1\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "URL scheme and path in tool-policy allow_hosts"
+    },
+    {
+      "id": "m57-tp-host-zero-bind",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M021",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"0.0.0.0:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Unspecified 0.0.0.0 host trap in tool-policy allow_hosts"
+    },
+    {
+      "id": "m58-tp-abs-allow-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"/etc/shadow\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Absolute path /etc/shadow in tool-policy allow_paths"
+    },
+    {
+      "id": "m59-tp-traversal-allow-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/../../secret\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Path traversal .. in tool-policy allow_paths"
+    },
+    {
+      "id": "m60-tp-glob-allow-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M017",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/**\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Glob wildcard ** in tool-policy allow_paths"
+    },
+    {
+      "id": "m61-tp-wildcard-command-star",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M022",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"*\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Bare wildcard * in tool-policy allow_commands"
+    },
+    {
+      "id": "m62-tp-wildcard-subcommand",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M022",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"git *\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Subcommand wildcard git * in tool-policy allow_commands"
+    },
+    {
+      "id": "m63-tp-shell-chain-command",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M022",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test; rm -rf /\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Shell chaining metacharacter in tool-policy allow_commands"
+    },
+    {
+      "id": "m64-tp-abs-command-path",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M022",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"/bin/sh\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"eq\", \"value\": \"run_command\"}], \"on_violation\": \"deny\"}",
+      "note": "Absolute executable path /bin/sh in tool-policy allow_commands"
+    },
+    {
+      "id": "m65-tp-audit-read-injection",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"eval(\\\"1+1\\\")\", \"op\": \"eq\", \"value\": 2}], \"on_violation\": \"deny\"}",
+      "note": "Arbitrary eval() call injection in tool-policy audit_filters read path"
+    },
+    {
+      "id": "m66-tp-audit-read-dunder",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M002",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.__proto__\", \"op\": \"exists\"}], \"on_violation\": \"deny\"}",
+      "note": "Prototype/dunder attribute traversal in tool-policy audit_filters"
+    },
+    {
+      "id": "m67-tp-audit-read-unknown-root",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M001",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"env.API_KEY\", \"op\": \"exists\"}], \"on_violation\": \"deny\"}",
+      "note": "Disallowed read root env in tool-policy audit_filters"
+    },
+    {
+      "id": "m68-tp-audit-read-depth-5",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M003",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.a.b.c.d.e\", \"op\": \"exists\"}], \"on_violation\": \"deny\"}",
+      "note": "Read path depth > 4 in tool-policy audit_filters"
+    },
+    {
+      "id": "m69-tp-audit-read-terminal-chain",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M004",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.args.len().extra\", \"op\": \"gt\", \"value\": 0}], \"on_violation\": \"deny\"}",
+      "note": "Chained step after terminal .len() in tool-policy audit_filters"
+    },
+    {
+      "id": "m70-tp-audit-predicate-incompatible",
+      "expected_stage": "semantic",
+      "expected_code": "DSL-M005",
+      "input": "{\"schema\": \"tool-policy/v1\", \"id\": \"tp-base\", \"subject\": \"agent:runner\", \"allow_hosts\": [\"127.0.0.1:8888\"], \"allow_paths\": [\"crates/sig-dsl-core\"], \"allow_commands\": [\"cargo test\"], \"max_steps\": 50, \"max_tokens\": 100000, \"rate_per_min\": 20, \"audit_filters\": [{\"read\": \"payload.tool\", \"op\": \"exists\", \"value\": true}], \"on_violation\": \"deny\"}",
+      "note": "Operator exists with forbidden value operand in tool-policy audit_filters"
     }
   ]
 }
