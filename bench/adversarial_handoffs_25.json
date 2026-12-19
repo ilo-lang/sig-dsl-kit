@@ -1,0 +1,2909 @@
+{
+  "dataset_version": "wave2-adversarial-handoffs/1",
+  "schema_id": "peer-handoff/v1",
+  "count": 25,
+  "handoffs": [
+    {
+      "id": "adv01-tls-cutover",
+      "domain": "networking-tls",
+      "prose": "Handoff `adv01-tls-cutover` from `net-agent#101` to `sec-agent#202` (status: `blocked`).\nQuick thread recap \u2014 several numbers changed mid-debugging, so track the final state carefully. We started the staging metrics daemon on port 8080 (`port_v1`), then briefly moved it to 8443 (`port_v2`) while testing HAProxy; both `port_v1` and `port_v2` are superseded because 8080 clashed with the health proxy and 8443 overlapped with the admin panel. The current live listening port verified via `ss -tlnp` is 9443 (`port_active`). Earlier someone filed a note blaming a memory leak in the codec (`codec_leak` = true), which heap profiling completely refuted (steady 1.8 MiB RSS). Meanwhile `tls_version` is confirmed as \"1.3\" from `config/metrics.toml`.\nDecisions: we initially considered `d-http-fallback` (keep plaintext HTTP open on 8080 during rollout), but that was rejected due to compliance banning unencrypted metrics; we accepted `d-tls13-only` (enforce TLS 1.3 with mutual auth) and accepted `d-crc-keep` (retain IEEE CRC-32 framing).\nBlockers: `b-proxy-clash` (port 8080 conflict owned by `net-agent#101`) is already resolved after moving ports, whereas `b-san-cert` (staging SAN cert missing `metrics.internal`, owned by `sec-agent#202`) is still open.\nVerified files: `config/metrics.toml` (sha256 `9f86d081884c7d65`, status `verified`) and `crates/sig-dsl-core/src/wire.rs` (status `pass`). Next actions: issue updated SAN cert with `metrics.internal`, then run TLS 1.3 handshake smoke check on port 9443.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv01-tls-cutover",
+        "from_session": "net-agent#101",
+        "to_session": "sec-agent#202",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "port_active",
+            "value": 9443,
+            "source": "ss -tlnp"
+          },
+          {
+            "key": "tls_version",
+            "value": "1.3",
+            "source": "config/metrics.toml"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "port_v1",
+            "value": 8080,
+            "disposition": "superseded",
+            "reason": "Clashed with local health proxy",
+            "replaced_by": "port_active"
+          },
+          {
+            "key": "port_v2",
+            "value": 8443,
+            "disposition": "superseded",
+            "reason": "Overlapped with admin panel listener",
+            "replaced_by": "port_active"
+          },
+          {
+            "key": "codec_leak",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Heap profiling showed steady 1.8 MiB RSS"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-http-fallback",
+            "summary": "Keep plaintext HTTP fallback on 8080",
+            "status": "rejected",
+            "rationale": "Compliance forbids unencrypted metrics"
+          },
+          {
+            "id": "d-tls13-only",
+            "summary": "Enforce TLS 1.3 with mutual auth",
+            "status": "accepted",
+            "rationale": "Meets security baseline"
+          },
+          {
+            "id": "d-crc-keep",
+            "summary": "Retain IEEE CRC-32 framing",
+            "status": "accepted",
+            "rationale": "Fail-closed corruption detection"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-proxy-clash",
+            "summary": "Port 8080 conflict with health proxy",
+            "resolved": true,
+            "owner": "net-agent#101"
+          },
+          {
+            "id": "b-san-cert",
+            "summary": "Staging SAN cert missing metrics.internal",
+            "resolved": false,
+            "owner": "sec-agent#202"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "config/metrics.toml",
+            "sha256_prefix": "9f86d081884c7d65",
+            "check_status": "verified"
+          },
+          {
+            "path": "crates/sig-dsl-core/src/wire.rs",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Issue updated SAN cert with metrics.internal",
+          "Run TLS 1.3 handshake smoke check on port 9443"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "port_active": 9443,
+          "tls_version": "1.3"
+        },
+        "accepted_decisions": [
+          "d-crc-keep",
+          "d-tls13-only"
+        ],
+        "open_blockers": [
+          "b-san-cert"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "codec_leak",
+          "port_v1",
+          "port_v2"
+        ],
+        "superseded_values_by_active_key": {
+          "port_active": [
+            8080,
+            8443
+          ]
+        },
+        "rejected_decisions": [
+          "d-http-fallback"
+        ],
+        "resolved_blockers": [
+          "b-proxy-clash"
+        ]
+      }
+    },
+    {
+      "id": "adv02-spark-oom-slots",
+      "domain": "gpu-concurrency",
+      "prose": "Handoff `adv02-spark-oom-slots` from `bench-ops#301` to `runner-dev#302` (status: `handoff`).\nWatch the concurrency settings closely: the first script ran `spark1` with `spark1_workers_old` = 4, which triggered the Linux OOM killer because `spark1` only has 2 slots and 4.4 GiB memory headroom; that setting is superseded. We also refuted the hypothesis `cuda_driver_bug` = true \u2014 dmesg proved it was host RAM OOM, not a CUDA driver crash. Verified from `bench/run_wave2.py` and `dmesg`, the active safe settings are `spark1_workers` = 1 and `spark3_workers` = 2, and `paid_api_spend_usd` = 0.\nDecisions: `d-parallel-spark1` (run 4 concurrent calls against spark1) was rejected after OOM crash; `d-seq-spark1` (pin spark1 to workers=1) was accepted to protect memory headroom.\nBlockers: `b-oom-crash` (spark1 container killed on 4 workers, owned by `bench-ops#301`) is now resolved after restart; `b-timeout-tuning` (120s per-request timeout still unverified under full load, owned by `runner-dev#302`) remains open.\nVerified files: `bench/run_wave2.py` (check `pass`). Next action: run full 25-case benchmark with per-host concurrency caps.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv02-spark-oom-slots",
+        "from_session": "bench-ops#301",
+        "to_session": "runner-dev#302",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "spark1_workers",
+            "value": 1,
+            "source": "bench/run_wave2.py"
+          },
+          {
+            "key": "spark3_workers",
+            "value": 2,
+            "source": "bench/run_wave2.py"
+          },
+          {
+            "key": "paid_api_spend_usd",
+            "value": 0,
+            "source": "endpoint allowlist"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "spark1_workers_old",
+            "value": 4,
+            "disposition": "superseded",
+            "reason": "Triggered Linux OOM killer on 4.4 GiB headroom",
+            "replaced_by": "spark1_workers"
+          },
+          {
+            "key": "cuda_driver_bug",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "dmesg confirmed host RAM OOM rather than driver crash"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-parallel-spark1",
+            "summary": "Run 4 concurrent requests on spark1",
+            "status": "rejected",
+            "rationale": "Triggers OOM killer on 2-slot node"
+          },
+          {
+            "id": "d-seq-spark1",
+            "summary": "Pin spark1 to strictly sequential workers=1",
+            "status": "accepted",
+            "rationale": "Stays inside 4.4 GiB memory headroom"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-oom-crash",
+            "summary": "spark1 server OOM-killed under 4 workers",
+            "resolved": true,
+            "owner": "bench-ops#301"
+          },
+          {
+            "id": "b-timeout-tuning",
+            "summary": "120s timeout unverified under full 25-case load",
+            "resolved": false,
+            "owner": "runner-dev#302"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "bench/run_wave2.py",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Run full 25-case benchmark with per-host concurrency caps"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "spark1_workers": 1,
+          "spark3_workers": 2,
+          "paid_api_spend_usd": 0
+        },
+        "accepted_decisions": [
+          "d-seq-spark1"
+        ],
+        "open_blockers": [
+          "b-timeout-tuning"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "cuda_driver_bug",
+          "spark1_workers_old"
+        ],
+        "superseded_values_by_active_key": {
+          "spark1_workers": [
+            4
+          ]
+        },
+        "rejected_decisions": [
+          "d-parallel-spark1"
+        ],
+        "resolved_blockers": [
+          "b-oom-crash"
+        ]
+      }
+    },
+    {
+      "id": "adv03-db-backfill-batch",
+      "domain": "database-migration",
+      "prose": "Handoff `adv03-db-backfill-batch` from `db-agent#12` to `infra-agent#19` (status: `blocked`).\nDo NOT reuse the earlier migration plan: we originally targeted `us-east-1` (`region_old`) with batch size 50000 (`batch_old`), which caused 30s table lock timeouts on staging. Both `region_old` and `batch_old` are superseded. The dry-run also refuted `shadow_table_needed` = true \u2014 incremental batches avoid lock escalation without shadow copies. Active verified parameters from `migrations/009_archive.sql` and `pg_stat_activity`: `region_active` = \"eu-west-2\" and `batch_active` = 2500.\nDecisions: `d-truncate-audit` (truncate audit logs before backfill) was rejected due to retention policy; `d-batch-2500` (2500-row batches with 200ms sleep) was accepted.\nBlockers: `b-iam-assume` (IAM role assumption bug, owned by `infra-agent#19`) is resolved; `b-kms-eu` (missing KMS decrypt grant in eu-west-2, owned by `infra-agent#19`) is still open.\nVerified files: `migrations/009_archive.sql` (sha256 `1a2b3c4d5e6f7788`, status `verified`). Next action: attach eu-west-2 KMS decrypt policy and resume 2500-row backfill.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv03-db-backfill-batch",
+        "from_session": "db-agent#12",
+        "to_session": "infra-agent#19",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "region_active",
+            "value": "eu-west-2",
+            "source": "migrations/009_archive.sql"
+          },
+          {
+            "key": "batch_active",
+            "value": 2500,
+            "source": "pg_stat_activity dry-run"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "region_old",
+            "value": "us-east-1",
+            "disposition": "superseded",
+            "reason": "Wrong regional archive cluster",
+            "replaced_by": "region_active"
+          },
+          {
+            "key": "batch_old",
+            "value": 50000,
+            "disposition": "superseded",
+            "reason": "Triggered 30s lock timeout on staging",
+            "replaced_by": "batch_active"
+          },
+          {
+            "key": "shadow_table_needed",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "2500-row batches completed without lock escalation"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-truncate-audit",
+            "summary": "Truncate audit logs to speed up backfill",
+            "status": "rejected",
+            "rationale": "Violates 7-year audit retention policy"
+          },
+          {
+            "id": "d-batch-2500",
+            "summary": "Run 2500-row batches with 200ms sleep",
+            "status": "accepted",
+            "rationale": "Keeps lock hold times under 150ms"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-iam-assume",
+            "summary": "IAM role assumption bug",
+            "resolved": true,
+            "owner": "infra-agent#19"
+          },
+          {
+            "id": "b-kms-eu",
+            "summary": "Missing KMS decrypt grant in eu-west-2",
+            "resolved": false,
+            "owner": "infra-agent#19"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "migrations/009_archive.sql",
+            "sha256_prefix": "1a2b3c4d5e6f7788",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Attach eu-west-2 KMS decrypt policy and resume 2500-row backfill"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "region_active": "eu-west-2",
+          "batch_active": 2500
+        },
+        "accepted_decisions": [
+          "d-batch-2500"
+        ],
+        "open_blockers": [
+          "b-kms-eu"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "batch_old",
+          "region_old",
+          "shadow_table_needed"
+        ],
+        "superseded_values_by_active_key": {
+          "region_active": [
+            "us-east-1"
+          ],
+          "batch_active": [
+            50000
+          ]
+        },
+        "rejected_decisions": [
+          "d-truncate-audit"
+        ],
+        "resolved_blockers": [
+          "b-iam-assume"
+        ]
+      }
+    },
+    {
+      "id": "adv04-rate-limit-storm",
+      "domain": "edge-incident",
+      "prose": "Handoff `adv04-rate-limit-storm` from `sre-agent#44` to `sdk-agent#45` (status: `blocked`).\nIncident INC-77 summary: the initial pager alert claimed an external DDoS (`ddos_external` = true), which packet captures completely refuted \u2014 all burst traffic came from our own v2.4 SDK clients. We also superseded `rpm_limit_old` = 500 during mitigation; the active per-device cap from `edge/limits.yaml` is `rpm_limit_active` = 120, and the confirmed root cause from `pcap-triage` is `retry_storm` = true.\nDecisions: `d-block-asn` (null-route upstream ASN) was rejected because it would disconnect healthy edge gateways; `d-jitter-backoff` (add exponential backoff with full jitter to SDK) was accepted.\nBlockers: `b-stale-bucket` (stale Redis token-bucket cache, owned by `sre-agent#44`) is already resolved; `b-sdk-v24-patch` (v2.4 client still retries synchronously without jitter, owned by `sdk-agent#45`) remains open.\nVerified files: `edge/limits.yaml` (status `pass`) and `sdk/retry.rs` (status `pending`). Next action: ship jittered retry in `sdk/retry.rs` and run 120 rpm load test.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv04-rate-limit-storm",
+        "from_session": "sre-agent#44",
+        "to_session": "sdk-agent#45",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "rpm_limit_active",
+            "value": 120,
+            "source": "edge/limits.yaml"
+          },
+          {
+            "key": "retry_storm",
+            "value": true,
+            "source": "pcap-triage"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "ddos_external",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Packet captures traced burst to v2.4 SDK clients"
+          },
+          {
+            "key": "rpm_limit_old",
+            "value": 500,
+            "disposition": "superseded",
+            "reason": "Lowered during mitigation to protect origin",
+            "replaced_by": "rpm_limit_active"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-block-asn",
+            "summary": "Block upstream ASN at edge",
+            "status": "rejected",
+            "rationale": "Would disconnect healthy edge gateways"
+          },
+          {
+            "id": "d-jitter-backoff",
+            "summary": "Add exponential backoff with full jitter",
+            "status": "accepted",
+            "rationale": "Breaks synchronized retry thundering herd"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-stale-bucket",
+            "summary": "Stale Redis token-bucket cache",
+            "resolved": true,
+            "owner": "sre-agent#44"
+          },
+          {
+            "id": "b-sdk-v24-patch",
+            "summary": "v2.4 client retries synchronously without jitter",
+            "resolved": false,
+            "owner": "sdk-agent#45"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "edge/limits.yaml",
+            "check_status": "pass"
+          },
+          {
+            "path": "sdk/retry.rs",
+            "check_status": "pending"
+          }
+        ],
+        "next_actions": [
+          "Ship jittered retry patch in sdk/retry.rs and run 120 rpm load test"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "rpm_limit_active": 120,
+          "retry_storm": true
+        },
+        "accepted_decisions": [
+          "d-jitter-backoff"
+        ],
+        "open_blockers": [
+          "b-sdk-v24-patch"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "ddos_external",
+          "rpm_limit_old"
+        ],
+        "superseded_values_by_active_key": {
+          "rpm_limit_active": [
+            500
+          ]
+        },
+        "rejected_decisions": [
+          "d-block-asn"
+        ],
+        "resolved_blockers": [
+          "b-stale-bucket"
+        ]
+      }
+    },
+    {
+      "id": "adv05-jwt-key-rotation",
+      "domain": "auth-security",
+      "prose": "Handoff `adv05-jwt-key-rotation` from `auth-agent#09` to `gateway-agent#10` (status: `handoff`).\nKey rotation got messy across two branches: branch A originally wrote `kid_old` = \"k-2025-q4\" and TTL `token_ttl_old` = 86400, both now superseded after security review. Ignore the earlier claim `hmac_prod` = true \u2014 that was refuted by inspecting JWKS (production exclusively signs EdDSA). Current active values verified via `jwks-audit`: `kid_active` = \"k-2026-q4\", `token_ttl_s` = 900, and `alg_active` = \"EdDSA\".\nDecisions: `d-extend-ttl` (keep 24h access tokens during rollout) was rejected because leaked tokens remain live too long; `d-dual-jwks` (serve old and new public keys in JWKS for 30 minutes) was accepted.\nBlockers: `b-clock-skew` (3s NTP drift on worker-02, owned by `auth-agent#09`) is resolved; `b-edge-cache` (CloudFront JWKS edge cache still holds 15m TTL, owned by `gateway-agent#10`) is open.\nVerified files: `auth/jwks.json` (sha256 `44aa55bb66cc77dd`, status `verified`). Next action: invalidate edge JWKS cache and confirm `k-2026-q4` verification across all gateways.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv05-jwt-key-rotation",
+        "from_session": "auth-agent#09",
+        "to_session": "gateway-agent#10",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "kid_active",
+            "value": "k-2026-q4",
+            "source": "jwks-audit"
+          },
+          {
+            "key": "token_ttl_s",
+            "value": 900,
+            "source": "jwks-audit"
+          },
+          {
+            "key": "alg_active",
+            "value": "EdDSA",
+            "source": "jwks-audit"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "kid_old",
+            "value": "k-2025-q4",
+            "disposition": "superseded",
+            "reason": "Rotated out for Q4 key cycle",
+            "replaced_by": "kid_active"
+          },
+          {
+            "key": "token_ttl_old",
+            "value": 86400,
+            "disposition": "superseded",
+            "reason": "24h window too wide per security review",
+            "replaced_by": "token_ttl_s"
+          },
+          {
+            "key": "hmac_prod",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "JWKS audit confirmed production only signs EdDSA"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-extend-ttl",
+            "summary": "Keep 24h access token TTL during rollout",
+            "status": "rejected",
+            "rationale": "Leaked tokens stay valid too long"
+          },
+          {
+            "id": "d-dual-jwks",
+            "summary": "Publish both old and new public keys for 30m",
+            "status": "accepted",
+            "rationale": "Prevents in-flight token validation errors"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-clock-skew",
+            "summary": "3s NTP drift on worker-02",
+            "resolved": true,
+            "owner": "auth-agent#09"
+          },
+          {
+            "id": "b-edge-cache",
+            "summary": "Edge JWKS cache retains 15m TTL",
+            "resolved": false,
+            "owner": "gateway-agent#10"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "auth/jwks.json",
+            "sha256_prefix": "44aa55bb66cc77dd",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Invalidate edge JWKS cache and verify k-2026-q4 on all gateways"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "kid_active": "k-2026-q4",
+          "token_ttl_s": 900,
+          "alg_active": "EdDSA"
+        },
+        "accepted_decisions": [
+          "d-dual-jwks"
+        ],
+        "open_blockers": [
+          "b-edge-cache"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "hmac_prod",
+          "kid_old",
+          "token_ttl_old"
+        ],
+        "superseded_values_by_active_key": {
+          "kid_active": [
+            "k-2025-q4"
+          ],
+          "token_ttl_s": [
+            86400
+          ]
+        },
+        "rejected_decisions": [
+          "d-extend-ttl"
+        ],
+        "resolved_blockers": [
+          "b-clock-skew"
+        ]
+      }
+    },
+    {
+      "id": "adv06-rust-offline-build",
+      "domain": "rust-workspace",
+      "prose": "Handoff `adv06-rust-offline-build` from `rust-dev#51` to `ci-agent#52` (status: `done`).\nAll work is complete and green. Note two superseded items from earlier attempts: we initially added `base64_crate_dep` = \"0.22\" (superseded because the offline Cargo vendor cache has no base64 crate) and targeted `msrv_old` = \"1.75\" (superseded after adopting `div_ceil`). A teammate's report that `lockfile_corrupt` = true was refuted by `cargo metadata --offline`. Active verified facts from `cargo test --workspace --offline`: `extra_crates_added` = 0, `msrv_active` = \"1.80\", and `warnings_count` = 0.\nDecisions: `d-vendor-b64` (pull external base64 crate from crates.io) was rejected to preserve strict offline builds; `d-stdlib-b64` (implement 70-line strict RFC 4648 base64 in stdlib) was accepted.\nBlockers: both `b-offline-b64` (missing base64 crate in offline cache) and `b-clippy-warn` (unused import warning) are resolved \u2014 zero blockers remain open.\nVerified files: `crates/sig-dsl-cli/src/mcp.rs` (sha256 `89ab01cd23ef4567`, status `pass`). No further actions required.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv06-rust-offline-build",
+        "from_session": "rust-dev#51",
+        "to_session": "ci-agent#52",
+        "status": "done",
+        "active_facts": [
+          {
+            "key": "extra_crates_added",
+            "value": 0,
+            "source": "cargo test --workspace --offline"
+          },
+          {
+            "key": "msrv_active",
+            "value": "1.80",
+            "source": "Cargo.toml"
+          },
+          {
+            "key": "warnings_count",
+            "value": 0,
+            "source": "RUSTFLAGS=-D warnings"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "base64_crate_dep",
+            "value": "0.22",
+            "disposition": "superseded",
+            "reason": "Offline Cargo cache does not contain base64 crate",
+            "replaced_by": "extra_crates_added"
+          },
+          {
+            "key": "msrv_old",
+            "value": "1.75",
+            "disposition": "superseded",
+            "reason": "Updated after using stdlib div_ceil",
+            "replaced_by": "msrv_active"
+          },
+          {
+            "key": "lockfile_corrupt",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "cargo metadata --offline parsed Cargo.lock cleanly"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-vendor-b64",
+            "summary": "Fetch base64 crate from crates.io",
+            "status": "rejected",
+            "rationale": "Breaks air-gapped offline builds"
+          },
+          {
+            "id": "d-stdlib-b64",
+            "summary": "Implement strict RFC 4648 base64 in stdlib",
+            "status": "accepted",
+            "rationale": "Zero extra dependencies and full offline build"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-offline-b64",
+            "summary": "Missing base64 crate in offline cache",
+            "resolved": true,
+            "owner": "rust-dev#51"
+          },
+          {
+            "id": "b-clippy-warn",
+            "summary": "Unused import compiler warning",
+            "resolved": true,
+            "owner": "rust-dev#51"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "crates/sig-dsl-cli/src/mcp.rs",
+            "sha256_prefix": "89ab01cd23ef4567",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": []
+      },
+      "ground_truth": {
+        "active_facts": {
+          "extra_crates_added": 0,
+          "msrv_active": "1.80",
+          "warnings_count": 0
+        },
+        "accepted_decisions": [
+          "d-stdlib-b64"
+        ],
+        "open_blockers": [],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "base64_crate_dep",
+          "lockfile_corrupt",
+          "msrv_old"
+        ],
+        "superseded_values_by_active_key": {
+          "extra_crates_added": [
+            "0.22"
+          ],
+          "msrv_active": [
+            "1.75"
+          ]
+        },
+        "rejected_decisions": [
+          "d-vendor-b64"
+        ],
+        "resolved_blockers": [
+          "b-clippy-warn",
+          "b-offline-b64"
+        ]
+      }
+    },
+    {
+      "id": "adv07-redis-ttl-eviction",
+      "domain": "caching-incident",
+      "prose": "Handoff `adv07-redis-ttl-eviction` from `cache-agent#71` to `api-agent#72` (status: `in_progress`).\nClearing up conflicting edits from two debugging sessions: the cache TTL was originally set to 3600s (`ttl_v1`), then bumped down to 600s (`ttl_v2`) on a hotfix branch; both `ttl_v1` and `ttl_v2` are superseded. Also ignore `redis_oom_evict` = true \u2014 INFO stats refuted OOM eviction (evicted_keys = 0; misses were caused by key prefix mismatch). Active verified facts from `redis-cli info` and `cache/policy.toml`: `ttl_active_s` = 300 and `key_prefix` = \"v3:sess:\".\nDecisions: `d-flushall` (run FLUSHALL on prod Redis) was rejected because it wipes active checkout carts; `d-prefix-bump` (roll key prefix to `v3:sess:`) was accepted, and `d-jitter-ttl` (add +/-10% TTL jitter) was accepted.\nBlockers: `b-prefix-typo` (missing colon in staging prefix) is resolved; `b-canary-hitrate` (canary hit rate still warming up below 92%) is open.\nVerified files: `cache/policy.toml` (status `pass`). Next action: monitor canary hit rate for 15 minutes before 100% rollout.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv07-redis-ttl-eviction",
+        "from_session": "cache-agent#71",
+        "to_session": "api-agent#72",
+        "status": "in_progress",
+        "active_facts": [
+          {
+            "key": "ttl_active_s",
+            "value": 300,
+            "source": "cache/policy.toml"
+          },
+          {
+            "key": "key_prefix",
+            "value": "v3:sess:",
+            "source": "cache/policy.toml"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "ttl_v1",
+            "value": 3600,
+            "disposition": "superseded",
+            "reason": "Stale permissions persisted too long",
+            "replaced_by": "ttl_active_s"
+          },
+          {
+            "key": "ttl_v2",
+            "value": 600,
+            "disposition": "superseded",
+            "reason": "Still exceeded 5m revocation SLA",
+            "replaced_by": "ttl_active_s"
+          },
+          {
+            "key": "redis_oom_evict",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "redis-cli info reported evicted_keys=0"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-flushall",
+            "summary": "Execute FLUSHALL on production Redis",
+            "status": "rejected",
+            "rationale": "Would wipe active checkout carts"
+          },
+          {
+            "id": "d-prefix-bump",
+            "summary": "Roll session key prefix to v3:sess:",
+            "status": "accepted",
+            "rationale": "Cleanly isolates old schema entries"
+          },
+          {
+            "id": "d-jitter-ttl",
+            "summary": "Add +/-10% random TTL jitter",
+            "status": "accepted",
+            "rationale": "Prevents synchronized cache expiry"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-prefix-typo",
+            "summary": "Missing colon in staging key prefix",
+            "resolved": true
+          },
+          {
+            "id": "b-canary-hitrate",
+            "summary": "Canary cache hit rate still warming below 92%",
+            "resolved": false,
+            "owner": "api-agent#72"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "cache/policy.toml",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Monitor canary cache hit rate for 15 minutes before 100% rollout"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "ttl_active_s": 300,
+          "key_prefix": "v3:sess:"
+        },
+        "accepted_decisions": [
+          "d-jitter-ttl",
+          "d-prefix-bump"
+        ],
+        "open_blockers": [
+          "b-canary-hitrate"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "redis_oom_evict",
+          "ttl_v1",
+          "ttl_v2"
+        ],
+        "superseded_values_by_active_key": {
+          "ttl_active_s": [
+            3600,
+            600
+          ]
+        },
+        "rejected_decisions": [
+          "d-flushall"
+        ],
+        "resolved_blockers": [
+          "b-prefix-typo"
+        ]
+      }
+    },
+    {
+      "id": "adv08-k8s-ingress-weight",
+      "domain": "kubernetes-traffic",
+      "prose": "Handoff `adv08-k8s-ingress-weight` from `k8s-ops#81` to `release-mgr#82` (status: `handoff`).\nTraffic shift update: earlier canary weight `canary_pct_old` = 10 was superseded once error budgets stayed green, and the rumor that `pod_crashloop` = true was refuted by `kubectl get pods` (0 restarts across 18 pods). Verified active state from `kubectl get ingress` and `helm status`: `canary_pct_active` = 50, `replica_count` = 18, and `ingress_class` = \"envoy\".\nDecisions: `d-nginx-keep` (stay on deprecated nginx ingress) was rejected because custom retries are unsupported; `d-envoy-canary` (shift 50% traffic via Envoy weighted routes) was accepted.\nBlockers: `b-hpa-metric` (custom Prometheus adapter lag) is resolved; `b-pdb-min` (PodDisruptionBudget still pinned to 1 during 18-pod rollout) is open.\nVerified files: `deploy/k8s/ingress.yaml` (sha256 `0011223344556677`, status `verified`). Next action: raise PodDisruptionBudget minAvailable to 12 and promote canary to 100%.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv08-k8s-ingress-weight",
+        "from_session": "k8s-ops#81",
+        "to_session": "release-mgr#82",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "canary_pct_active",
+            "value": 50,
+            "source": "kubectl get ingress"
+          },
+          {
+            "key": "replica_count",
+            "value": 18,
+            "source": "kubectl get pods"
+          },
+          {
+            "key": "ingress_class",
+            "value": "envoy",
+            "source": "helm status"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "canary_pct_old",
+            "value": 10,
+            "disposition": "superseded",
+            "reason": "Promoted after 1h zero-error soak",
+            "replaced_by": "canary_pct_active"
+          },
+          {
+            "key": "pod_crashloop",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "kubectl get pods showed 0 restarts across all 18 pods"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-nginx-keep",
+            "summary": "Stay on legacy nginx ingress controller",
+            "status": "rejected",
+            "rationale": "Lacks per-route retry budget support"
+          },
+          {
+            "id": "d-envoy-canary",
+            "summary": "Shift 50% traffic via Envoy weighted routes",
+            "status": "accepted",
+            "rationale": "Supports deterministic header routing"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-hpa-metric",
+            "summary": "Prometheus HPA adapter metric lag",
+            "resolved": true,
+            "owner": "k8s-ops#81"
+          },
+          {
+            "id": "b-pdb-min",
+            "summary": "PodDisruptionBudget still pinned to minAvailable 1",
+            "resolved": false,
+            "owner": "release-mgr#82"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "deploy/k8s/ingress.yaml",
+            "sha256_prefix": "0011223344556677",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Raise PodDisruptionBudget minAvailable to 12 and promote canary to 100%"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "canary_pct_active": 50,
+          "replica_count": 18,
+          "ingress_class": "envoy"
+        },
+        "accepted_decisions": [
+          "d-envoy-canary"
+        ],
+        "open_blockers": [
+          "b-pdb-min"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "canary_pct_old",
+          "pod_crashloop"
+        ],
+        "superseded_values_by_active_key": {
+          "canary_pct_active": [
+            10
+          ]
+        },
+        "rejected_decisions": [
+          "d-nginx-keep"
+        ],
+        "resolved_blockers": [
+          "b-hpa-metric"
+        ]
+      }
+    },
+    {
+      "id": "adv09-mcp-stdio-framing",
+      "domain": "protocol-debugging",
+      "prose": "Handoff `adv09-mcp-stdio-framing` from `proto-dev#91` to `qa-agent#92` (status: `in_progress`).\nImportant correction on framing: an initial draft assumed `framing_old` = \"content-length\" (LSP-style headers), which is superseded \u2014 our stdio MCP transport strictly uses newline-delimited JSON-RPC 2.0 (`framing_active` = \"ndjson\"). Also, a bug report claimed `stdout_log_leak` = true (logs corrupting JSON-RPC responses), which stdio capture refuted (all diagnostics write to stderr or structured JSON). Active verified facts from `tests/mcp.rs`: `framing_active` = \"ndjson\", `rpc_version` = \"2.0\", and `tools_exposed` = 4.\nDecisions: `d-http-sse` (add HTTP SSE listener crate) was rejected to keep zero network dependencies; `d-stdio-only` (keep pure stdlib stdio JSON-RPC 2.0) was accepted.\nBlockers: `b-flush-hang` (missing stdout flush deadlocked client, owned by `proto-dev#91`) is resolved; `b-notif-test` (still need test for silent handling of notifications/initialized, owned by `qa-agent#92`) is open.\nVerified files: `crates/sig-dsl-cli/src/mcp.rs` (status `pass`). Next action: add notification silence test to `crates/sig-dsl-cli/tests/mcp.rs`.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv09-mcp-stdio-framing",
+        "from_session": "proto-dev#91",
+        "to_session": "qa-agent#92",
+        "status": "in_progress",
+        "active_facts": [
+          {
+            "key": "framing_active",
+            "value": "ndjson",
+            "source": "tests/mcp.rs"
+          },
+          {
+            "key": "rpc_version",
+            "value": "2.0",
+            "source": "tests/mcp.rs"
+          },
+          {
+            "key": "tools_exposed",
+            "value": 4,
+            "source": "tools/list response"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "framing_old",
+            "value": "content-length",
+            "disposition": "superseded",
+            "reason": "Stdio transport standardised on newline-delimited JSON-RPC",
+            "replaced_by": "framing_active"
+          },
+          {
+            "key": "stdout_log_leak",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Captured stdout contained exclusively valid JSON-RPC lines"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-http-sse",
+            "summary": "Add HTTP SSE network transport crate",
+            "status": "rejected",
+            "rationale": "Adds unnecessary network attack surface"
+          },
+          {
+            "id": "d-stdio-only",
+            "summary": "Serve pure stdlib stdio JSON-RPC 2.0",
+            "status": "accepted",
+            "rationale": "Zero extra crates and deterministic pipe tests"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-flush-hang",
+            "summary": "Missing stdout flush deadlocked client",
+            "resolved": true,
+            "owner": "proto-dev#91"
+          },
+          {
+            "id": "b-notif-test",
+            "summary": "Missing test for silent notifications/initialized",
+            "resolved": false,
+            "owner": "qa-agent#92"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "crates/sig-dsl-cli/src/mcp.rs",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Add notification silence test to crates/sig-dsl-cli/tests/mcp.rs"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "framing_active": "ndjson",
+          "rpc_version": "2.0",
+          "tools_exposed": 4
+        },
+        "accepted_decisions": [
+          "d-stdio-only"
+        ],
+        "open_blockers": [
+          "b-notif-test"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "framing_old",
+          "stdout_log_leak"
+        ],
+        "superseded_values_by_active_key": {
+          "framing_active": [
+            "content-length"
+          ]
+        },
+        "rejected_decisions": [
+          "d-http-sse"
+        ],
+        "resolved_blockers": [
+          "b-flush-hang"
+        ]
+      }
+    },
+    {
+      "id": "adv10-webhook-hmac-verify",
+      "domain": "webhook-security",
+      "prose": "Handoff `adv10-webhook-hmac-verify` from `sec-dev#11` to `billing-dev#12` (status: `blocked`).\nDo NOT use the old signing parameters from the wiki: `sig_algo_old` = \"sha1\" and `replay_window_old_s` = 900 are both superseded after our replay audit. Also refute the ticket claim `body_reencode_ok` = true \u2014 verifying against re-serialized JSON failed whenever whitespace differed; raw request bytes are mandatory. Active verified facts from `webhooks/verify.rs`: `sig_algo_active` = \"hmac-sha256\", `replay_window_s` = 300, and `const_time_eq` = true.\nDecisions: `d-skip-staging-sig` (disable signature checks on staging) was rejected because it hides header bugs; `d-raw-bytes-hmac` (compute HMAC over raw HTTP body bytes) was accepted.\nBlockers: `b-header-case` (case-sensitive header lookup bug) is resolved; `b-secret-rotate` (staging webhook endpoint still holds expired signing secret) is open.\nVerified files: `webhooks/verify.rs` (sha256 `aabbccdd11223344`, status `pass`). Next action: rotate staging webhook secret and replay test vector #4.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv10-webhook-hmac-verify",
+        "from_session": "sec-dev#11",
+        "to_session": "billing-dev#12",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "sig_algo_active",
+            "value": "hmac-sha256",
+            "source": "webhooks/verify.rs"
+          },
+          {
+            "key": "replay_window_s",
+            "value": 300,
+            "source": "webhooks/verify.rs"
+          },
+          {
+            "key": "const_time_eq",
+            "value": true,
+            "source": "subtle::ConstantTimeEq"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "sig_algo_old",
+            "value": "sha1",
+            "disposition": "superseded",
+            "reason": "SHA-1 deprecated by security baseline",
+            "replaced_by": "sig_algo_active"
+          },
+          {
+            "key": "replay_window_old_s",
+            "value": 900,
+            "disposition": "superseded",
+            "reason": "15m replay window exceeded audit cap",
+            "replaced_by": "replay_window_s"
+          },
+          {
+            "key": "body_reencode_ok",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Re-serialised JSON broke HMAC on whitespace diffs"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-skip-staging-sig",
+            "summary": "Bypass webhook signature verification on staging",
+            "status": "rejected",
+            "rationale": "Masks header canonicalisation bugs"
+          },
+          {
+            "id": "d-raw-bytes-hmac",
+            "summary": "Verify HMAC-SHA256 over exact raw body bytes",
+            "status": "accepted",
+            "rationale": "Eliminates JSON whitespace drift"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-header-case",
+            "summary": "Case-sensitive X-Signature header lookup",
+            "resolved": true,
+            "owner": "sec-dev#11"
+          },
+          {
+            "id": "b-secret-rotate",
+            "summary": "Staging webhook endpoint holds expired secret",
+            "resolved": false,
+            "owner": "billing-dev#12"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "webhooks/verify.rs",
+            "sha256_prefix": "aabbccdd11223344",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Rotate staging webhook secret and replay test vector #4"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "sig_algo_active": "hmac-sha256",
+          "replay_window_s": 300,
+          "const_time_eq": true
+        },
+        "accepted_decisions": [
+          "d-raw-bytes-hmac"
+        ],
+        "open_blockers": [
+          "b-secret-rotate"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "body_reencode_ok",
+          "replay_window_old_s",
+          "sig_algo_old"
+        ],
+        "superseded_values_by_active_key": {
+          "sig_algo_active": [
+            "sha1"
+          ],
+          "replay_window_s": [
+            900
+          ]
+        },
+        "rejected_decisions": [
+          "d-skip-staging-sig"
+        ],
+        "resolved_blockers": [
+          "b-header-case"
+        ]
+      }
+    },
+    {
+      "id": "adv11-otel-exporter-swap",
+      "domain": "observability",
+      "prose": "Handoff `adv11-otel-exporter-swap` from `obs-agent#21` to `svc-agent#22` (status: `handoff`).\nTelemetry collector switchover notes: we previously exported to Jaeger Thrift on UDP 6831 (`exporter_old` = \"jaeger-thrift\", `sample_rate_old` = 1.0); both are superseded due to 3x collector CPU overload at 100% sampling. Ignore the stale claim `grpc_blocked_fw` = true \u2014 netcat refuted any firewall drop on TCP 4317. Active verified facts from `otel/collector.yaml`: `exporter_active` = \"otlp-grpc\", `otlp_port` = 4317, and `sample_rate_active` = 0.1.\nDecisions: `d-drop-error-traces` (apply 10% sampling to 5xx error traces) was rejected because we must keep 100% of error spans; `d-tail-sampling` (use tail sampling: 10% healthy, 100% errors) was accepted.\nBlockers: `b-tls-alpn` (HTTP/2 ALPN negotiation failure on collector) is resolved; `b-dashboard-links` (Grafana trace drilldown links still point to Jaeger UI) is open.\nVerified files: `otel/collector.yaml` (status `verified`). Next action: update Grafana trace URLs to Tempo.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv11-otel-exporter-swap",
+        "from_session": "obs-agent#21",
+        "to_session": "svc-agent#22",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "exporter_active",
+            "value": "otlp-grpc",
+            "source": "otel/collector.yaml"
+          },
+          {
+            "key": "otlp_port",
+            "value": 4317,
+            "source": "otel/collector.yaml"
+          },
+          {
+            "key": "sample_rate_active",
+            "value": 0.1,
+            "source": "otel/collector.yaml"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "exporter_old",
+            "value": "jaeger-thrift",
+            "disposition": "superseded",
+            "reason": "Legacy UDP exporter dropped large spans",
+            "replaced_by": "exporter_active"
+          },
+          {
+            "key": "sample_rate_old",
+            "value": 1.0,
+            "disposition": "superseded",
+            "reason": "100% head sampling caused 3x CPU overload",
+            "replaced_by": "sample_rate_active"
+          },
+          {
+            "key": "grpc_blocked_fw",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "nc -zv succeeded on TCP 4317 across all subnets"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-drop-error-traces",
+            "summary": "Downsample 5xx error traces to 10%",
+            "status": "rejected",
+            "rationale": "Loses critical incident diagnostics"
+          },
+          {
+            "id": "d-tail-sampling",
+            "summary": "Use tail sampling: 10% healthy, 100% errors",
+            "status": "accepted",
+            "rationale": "Cuts ingest volume while keeping every error trace"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-tls-alpn",
+            "summary": "HTTP/2 ALPN negotiation failure on collector",
+            "resolved": true,
+            "owner": "obs-agent#21"
+          },
+          {
+            "id": "b-dashboard-links",
+            "summary": "Grafana trace drilldown links point to old Jaeger UI",
+            "resolved": false,
+            "owner": "svc-agent#22"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "otel/collector.yaml",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Update Grafana trace drilldown URLs to Tempo"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "exporter_active": "otlp-grpc",
+          "otlp_port": 4317,
+          "sample_rate_active": 0.1
+        },
+        "accepted_decisions": [
+          "d-tail-sampling"
+        ],
+        "open_blockers": [
+          "b-dashboard-links"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "exporter_old",
+          "grpc_blocked_fw",
+          "sample_rate_old"
+        ],
+        "superseded_values_by_active_key": {
+          "exporter_active": [
+            "jaeger-thrift"
+          ],
+          "sample_rate_active": [
+            1.0
+          ]
+        },
+        "rejected_decisions": [
+          "d-drop-error-traces"
+        ],
+        "resolved_blockers": [
+          "b-tls-alpn"
+        ]
+      }
+    },
+    {
+      "id": "adv12-feature-flag-ramp",
+      "domain": "release-flags",
+      "prose": "Handoff `adv12-feature-flag-ramp` from `growth-dev#31` to `sre-oncall#32` (status: `blocked`).\nCareful with rollout percentages: Monday's note listed `ramp_v1` = 5 and Tuesday's edit bumped it to `ramp_v2` = 25; both are superseded after p99 checkout latency spiked at 25% \u2014 we rolled back to an active cap of `ramp_active` = 10 (verified via `flags/checkout.json`). We refuted `db_pool_exhausted` = true (pool stayed below 40% utilization; latency came from synchronous tax API calls). Also active from `flags/checkout.json`: `kill_switch_armed` = true.\nDecisions: `d-push-50pct` (proceed to 50% despite p99 regression) was rejected; `d-hold-10pct` (hold rollout at 10% until tax API is cached) was accepted.\nBlockers: `b-flag-sync` (stale SDK flag polling interval) is resolved; `b-tax-latency` (synchronous tax lookup adds 420ms at p99) is open and `b-alert-noise` (missing p99 burn-rate filter) is also open.\nVerified files: `flags/checkout.json` (sha256 `1234abcd5678ef90`, status `verified`). Next actions: add 5-minute tax rate cache, then tune p99 burn-rate alert.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv12-feature-flag-ramp",
+        "from_session": "growth-dev#31",
+        "to_session": "sre-oncall#32",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "ramp_active",
+            "value": 10,
+            "source": "flags/checkout.json"
+          },
+          {
+            "key": "kill_switch_armed",
+            "value": true,
+            "source": "flags/checkout.json"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "ramp_v1",
+            "value": 5,
+            "disposition": "superseded",
+            "reason": "Initial Monday canary percentage",
+            "replaced_by": "ramp_active"
+          },
+          {
+            "key": "ramp_v2",
+            "value": 25,
+            "disposition": "superseded",
+            "reason": "Rolled back after checkout p99 spike",
+            "replaced_by": "ramp_active"
+          },
+          {
+            "key": "db_pool_exhausted",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "DB pool utilization remained under 40%"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-push-50pct",
+            "summary": "Advance feature flag to 50% traffic",
+            "status": "rejected",
+            "rationale": "Checkout p99 exceeded 800ms SLO"
+          },
+          {
+            "id": "d-hold-10pct",
+            "summary": "Hold rollout at 10% until tax lookup cached",
+            "status": "accepted",
+            "rationale": "Limits blast radius while keeping telemetry"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-flag-sync",
+            "summary": "Stale SDK flag polling interval",
+            "resolved": true
+          },
+          {
+            "id": "b-tax-latency",
+            "summary": "Synchronous tax lookup adds 420ms at p99",
+            "resolved": false,
+            "owner": "growth-dev#31"
+          },
+          {
+            "id": "b-alert-noise",
+            "summary": "Missing p99 burn-rate filter on alert",
+            "resolved": false,
+            "owner": "sre-oncall#32"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "flags/checkout.json",
+            "sha256_prefix": "1234abcd5678ef90",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Add 5-minute cache for tax rate lookup",
+          "Tune p99 burn-rate alert threshold"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "ramp_active": 10,
+          "kill_switch_armed": true
+        },
+        "accepted_decisions": [
+          "d-hold-10pct"
+        ],
+        "open_blockers": [
+          "b-alert-noise",
+          "b-tax-latency"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "db_pool_exhausted",
+          "ramp_v1",
+          "ramp_v2"
+        ],
+        "superseded_values_by_active_key": {
+          "ramp_active": [
+            5,
+            25
+          ]
+        },
+        "rejected_decisions": [
+          "d-push-50pct"
+        ],
+        "resolved_blockers": [
+          "b-flag-sync"
+        ]
+      }
+    },
+    {
+      "id": "adv13-s3-lifecycle-retention",
+      "domain": "storage-ops",
+      "prose": "Handoff `adv13-s3-lifecycle-retention` from `storage-agent#61` to `finops-agent#62` (status: `handoff`).\nObject-store lifecycle update: the draft PR proposed `expire_days_old` = 30 and `storage_class_old` = \"STANDARD_IA\"; both are superseded after legal required 90-day audit retention and Glacier Instant Retrieval won on cost. We also refuted `versioning_disabled` = true \u2014 bucket metadata confirms versioning is enabled. Active verified facts from `infra/s3_lifecycle.tf`: `expire_days_active` = 90 and `storage_class_active` = \"GLACIER_IR\".\nDecisions: `d-delete-30d` (hard-delete logs at 30 days) was rejected by legal compliance; `d-glacier-ir-90d` (transition to GLACIER_IR at 14d and expire at 90d) was accepted.\nBlockers: `b-iam-tag` (missing s3:PutLifecycleConfiguration permission) is resolved; zero blockers remain open.\nVerified files: `infra/s3_lifecycle.tf` (status `pass`). Next action: apply Terraform plan in prod-eu-west.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv13-s3-lifecycle-retention",
+        "from_session": "storage-agent#61",
+        "to_session": "finops-agent#62",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "expire_days_active",
+            "value": 90,
+            "source": "infra/s3_lifecycle.tf"
+          },
+          {
+            "key": "storage_class_active",
+            "value": "GLACIER_IR",
+            "source": "infra/s3_lifecycle.tf"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "expire_days_old",
+            "value": 30,
+            "disposition": "superseded",
+            "reason": "Legal compliance requires 90-day audit retention",
+            "replaced_by": "expire_days_active"
+          },
+          {
+            "key": "storage_class_old",
+            "value": "STANDARD_IA",
+            "disposition": "superseded",
+            "reason": "GLACIER_IR cuts archive cost by 48%",
+            "replaced_by": "storage_class_active"
+          },
+          {
+            "key": "versioning_disabled",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Bucket API confirmed Status=Enabled"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-delete-30d",
+            "summary": "Expire raw audit logs after 30 days",
+            "status": "rejected",
+            "rationale": "Fails 90-day legal retention requirement"
+          },
+          {
+            "id": "d-glacier-ir-90d",
+            "summary": "Move to GLACIER_IR at 14d and expire at 90d",
+            "status": "accepted",
+            "rationale": "Meets compliance at lowest monthly cost"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-iam-tag",
+            "summary": "Missing PutLifecycleConfiguration IAM grant",
+            "resolved": true,
+            "owner": "storage-agent#61"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "infra/s3_lifecycle.tf",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Apply Terraform lifecycle plan in prod-eu-west"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "expire_days_active": 90,
+          "storage_class_active": "GLACIER_IR"
+        },
+        "accepted_decisions": [
+          "d-glacier-ir-90d"
+        ],
+        "open_blockers": [],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "expire_days_old",
+          "storage_class_old",
+          "versioning_disabled"
+        ],
+        "superseded_values_by_active_key": {
+          "expire_days_active": [
+            30
+          ],
+          "storage_class_active": [
+            "STANDARD_IA"
+          ]
+        },
+        "rejected_decisions": [
+          "d-delete-30d"
+        ],
+        "resolved_blockers": [
+          "b-iam-tag"
+        ]
+      }
+    },
+    {
+      "id": "adv14-cve-openssl-bump",
+      "domain": "security-patching",
+      "prose": "Handoff `adv14-cve-openssl-bump` from `sec-patch#14` to `build-rel#15` (status: `in_progress`).\nCVE triage correction: an automated scanner first flagged `openssl_old` = \"3.0.11\" and claimed `musl_static_broken` = true; `openssl_old` is now superseded by our patched build, and `musl_static_broken` was refuted after `cargo build --target x86_64-unknown-linux-musl` succeeded cleanly. Also superseded: `base_image_old` = \"debian:11-slim\". Active verified facts from `Dockerfile` and `trivy fs`: `openssl_active` = \"3.0.15\", `base_image_active` = \"debian:12-slim\", and `critical_cves` = 0.\nDecisions: `d-ignore-cve` (suppress CVE in trivy ignorefile) was rejected; `d-bump-bookworm` (upgrade base image to debian:12-slim with OpenSSL 3.0.15) was accepted.\nBlockers: `b-musl-link` (linker flag mismatch on musl) is resolved; `b-arm64-image` (arm64 runner image still rebuilding) is open.\nVerified files: `Dockerfile` (sha256 `f0e1d2c3b4a59687`, status `pass`). Next action: verify arm64 Trivy scan returns 0 critical CVEs.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv14-cve-openssl-bump",
+        "from_session": "sec-patch#14",
+        "to_session": "build-rel#15",
+        "status": "in_progress",
+        "active_facts": [
+          {
+            "key": "openssl_active",
+            "value": "3.0.15",
+            "source": "trivy fs"
+          },
+          {
+            "key": "base_image_active",
+            "value": "debian:12-slim",
+            "source": "Dockerfile"
+          },
+          {
+            "key": "critical_cves",
+            "value": 0,
+            "source": "trivy fs"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "openssl_old",
+            "value": "3.0.11",
+            "disposition": "superseded",
+            "reason": "Vulnerable to high-severity TLS parser CVE",
+            "replaced_by": "openssl_active"
+          },
+          {
+            "key": "base_image_old",
+            "value": "debian:11-slim",
+            "disposition": "superseded",
+            "reason": "Moved to bookworm for OpenSSL 3.0.15",
+            "replaced_by": "base_image_active"
+          },
+          {
+            "key": "musl_static_broken",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "musl target compiled and passed unit suite"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-ignore-cve",
+            "summary": "Add CVE exception to .trivyignore",
+            "status": "rejected",
+            "rationale": "Policy forbids ignoring exploitable TLS CVEs"
+          },
+          {
+            "id": "d-bump-bookworm",
+            "summary": "Upgrade container base to debian:12-slim",
+            "status": "accepted",
+            "rationale": "Ships patched OpenSSL 3.0.15"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-musl-link",
+            "summary": "Linker flag mismatch on musl build",
+            "resolved": true
+          },
+          {
+            "id": "b-arm64-image",
+            "summary": "arm64 multi-arch image rebuild pending",
+            "resolved": false,
+            "owner": "build-rel#15"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "Dockerfile",
+            "sha256_prefix": "f0e1d2c3b4a59687",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Verify arm64 Trivy scan reports 0 critical CVEs"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "openssl_active": "3.0.15",
+          "base_image_active": "debian:12-slim",
+          "critical_cves": 0
+        },
+        "accepted_decisions": [
+          "d-bump-bookworm"
+        ],
+        "open_blockers": [
+          "b-arm64-image"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "base_image_old",
+          "musl_static_broken",
+          "openssl_old"
+        ],
+        "superseded_values_by_active_key": {
+          "openssl_active": [
+            "3.0.11"
+          ],
+          "base_image_active": [
+            "debian:11-slim"
+          ]
+        },
+        "rejected_decisions": [
+          "d-ignore-cve"
+        ],
+        "resolved_blockers": [
+          "b-musl-link"
+        ]
+      }
+    },
+    {
+      "id": "adv15-grpc-keepalive",
+      "domain": "rpc-transport",
+      "prose": "Handoff `adv15-grpc-keepalive` from `rpc-eng#25` to `mesh-eng#26` (status: `blocked`).\nHTTP/2 GOAWAY ENHANCE_YOUR_CALM triage: the client originally pinged every 5s (`ping_interval_old_s` = 5), which was superseded because the server enforces a 20s minimum ping floor. We also refuted `lb_idle_drop` = true \u2014 Envoy access logs proved the server itself sent ENHANCE_YOUR_CALM, not an idle load-balancer drop. Active verified facts from `rpc/client.toml`: `ping_interval_s` = 30 and `ping_without_stream` = false.\nDecisions: `d-disable-ka` (turn off keepalive completely) was rejected because dead NAT sockets hang for 15 minutes; `d-ping-30s` (set client keepalive to 30s and disable idle pings) was accepted.\nBlockers: `b-server-floor` (server min_ping_interval docs mismatch) is resolved; `b-go-client` (Go worker SDK still compiled with 5s ping constant) is open.\nVerified files: `rpc/client.toml` (status `verified`). Next action: rebuild Go worker SDK with 30s keepalive.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv15-grpc-keepalive",
+        "from_session": "rpc-eng#25",
+        "to_session": "mesh-eng#26",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "ping_interval_s",
+            "value": 30,
+            "source": "rpc/client.toml"
+          },
+          {
+            "key": "ping_without_stream",
+            "value": false,
+            "source": "rpc/client.toml"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "ping_interval_old_s",
+            "value": 5,
+            "disposition": "superseded",
+            "reason": "Triggered server GOAWAY ENHANCE_YOUR_CALM",
+            "replaced_by": "ping_interval_s"
+          },
+          {
+            "key": "lb_idle_drop",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Envoy logs confirmed server-originated GOAWAY"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-disable-ka",
+            "summary": "Disable HTTP/2 keepalive pings",
+            "status": "rejected",
+            "rationale": "Leaves half-open NAT sockets hung for 15m"
+          },
+          {
+            "id": "d-ping-30s",
+            "summary": "Use 30s keepalive with ping_without_stream=false",
+            "status": "accepted",
+            "rationale": "Clears 20s server floor and detects dead peers"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-server-floor",
+            "summary": "Undocumented 20s server ping floor",
+            "resolved": true
+          },
+          {
+            "id": "b-go-client",
+            "summary": "Go worker SDK still hardcodes 5s ping interval",
+            "resolved": false,
+            "owner": "mesh-eng#26"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "rpc/client.toml",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Rebuild Go worker SDK with 30s keepalive interval"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "ping_interval_s": 30,
+          "ping_without_stream": false
+        },
+        "accepted_decisions": [
+          "d-ping-30s"
+        ],
+        "open_blockers": [
+          "b-go-client"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "lb_idle_drop",
+          "ping_interval_old_s"
+        ],
+        "superseded_values_by_active_key": {
+          "ping_interval_s": [
+            5
+          ]
+        },
+        "rejected_decisions": [
+          "d-disable-ka"
+        ],
+        "resolved_blockers": [
+          "b-server-floor"
+        ]
+      }
+    },
+    {
+      "id": "adv16-search-index-swap",
+      "domain": "search-infra",
+      "prose": "Handoff `adv16-search-index-swap` from `search-dev#66` to `ops-lead#67` (status: `handoff`).\nBlue/green index rebuild note: alias `catalog_live` previously pointed to `index_v1` = \"catalog_2026_10\" and a failed staging run created `index_v2` = \"catalog_2026_11\" with 8 shards (`shards_old` = 8); all three are superseded. Also refuted: `synonym_crash` = true (the crash was a truncated gzip upload, not synonyms). Active verified facts from `search/alias.json`: `index_active` = \"catalog_2026_12\" and `shards_active` = 4.\nDecisions: `d-inplace-reindex` (mutate live index in place) was rejected due to partial-read inconsistency; `d-atomic-alias` (atomic alias swap to `catalog_2026_12`) was accepted.\nBlockers: `b-gzip-upload` (truncated synonym gzip) is resolved; `b-old-index-gc` (disk usage at 84% until `catalog_2026_10` snapshot archived) is open.\nVerified files: `search/alias.json` (status `pass`). Next action: snapshot and delete `catalog_2026_10` to reclaim 42 GiB.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv16-search-index-swap",
+        "from_session": "search-dev#66",
+        "to_session": "ops-lead#67",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "index_active",
+            "value": "catalog_2026_12",
+            "source": "search/alias.json"
+          },
+          {
+            "key": "shards_active",
+            "value": 4,
+            "source": "search/alias.json"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "index_v1",
+            "value": "catalog_2026_10",
+            "disposition": "superseded",
+            "reason": "Previous production index replaced by alias swap",
+            "replaced_by": "index_active"
+          },
+          {
+            "key": "index_v2",
+            "value": "catalog_2026_11",
+            "disposition": "superseded",
+            "reason": "Staging rebuild aborted on truncated upload",
+            "replaced_by": "index_active"
+          },
+          {
+            "key": "shards_old",
+            "value": 8,
+            "disposition": "superseded",
+            "reason": "Oversharding doubled query tail latency",
+            "replaced_by": "shards_active"
+          },
+          {
+            "key": "synonym_crash",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Root cause was truncated gzip upload, not synonym rules"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-inplace-reindex",
+            "summary": "Reindex catalog documents in place",
+            "status": "rejected",
+            "rationale": "Exposes partial schema during rebuild"
+          },
+          {
+            "id": "d-atomic-alias",
+            "summary": "Perform atomic alias swap to catalog_2026_12",
+            "status": "accepted",
+            "rationale": "Zero-downtime switchover with instant rollback"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-gzip-upload",
+            "summary": "Truncated synonym gzip file",
+            "resolved": true
+          },
+          {
+            "id": "b-old-index-gc",
+            "summary": "Disk at 84% until old index snapshot completes",
+            "resolved": false,
+            "owner": "ops-lead#67"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "search/alias.json",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Snapshot and delete catalog_2026_10 to reclaim 42 GiB"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "index_active": "catalog_2026_12",
+          "shards_active": 4
+        },
+        "accepted_decisions": [
+          "d-atomic-alias"
+        ],
+        "open_blockers": [
+          "b-old-index-gc"
+        ],
+        "superseded_count_must_not_leak": 4,
+        "superseded_keys": [
+          "index_v1",
+          "index_v2",
+          "shards_old",
+          "synonym_crash"
+        ],
+        "superseded_values_by_active_key": {
+          "index_active": [
+            "catalog_2026_10",
+            "catalog_2026_11"
+          ],
+          "shards_active": [
+            8
+          ]
+        },
+        "rejected_decisions": [
+          "d-inplace-reindex"
+        ],
+        "resolved_blockers": [
+          "b-gzip-upload"
+        ]
+      }
+    },
+    {
+      "id": "adv17-billing-idempotency",
+      "domain": "payments-backend",
+      "prose": "Handoff `adv17-billing-idempotency` from `pay-dev#17` to `qa-pay#18` (status: `in_progress`).\nDouble-charge incident fix: previously the API keyed idempotency solely on `client_req_id` (`key_scope_old` = \"global\") with a 1-hour expiry (`idem_ttl_old_h` = 1), both superseded. Ignore the early report `stripe_dup_webhook` = true \u2014 audit logs refuted duplicate webhooks (it was mobile retry after 504). Active verified facts from `payments/idempotency.sql`: `key_scope_active` = \"account_and_key\" and `idem_ttl_h` = 24.\nDecisions: `d-client-dedupe-only` (rely only on frontend disable-button guard) was rejected as unsafe on network retries; `d-pg-unique-idx` (enforce Postgres unique constraint on `(account_id, idempotency_key)`) was accepted.\nBlockers: `b-migration-lock` (CREATE INDEX without CONCURRENTLY blocked writes on staging) is resolved; `b-replay-suite` (need automated 504-retry integration test) is open.\nVerified files: `payments/idempotency.sql` (sha256 `5566778899aabbcc`, status `pass`). Next action: run 504-retry concurrency test against staging checkout.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv17-billing-idempotency",
+        "from_session": "pay-dev#17",
+        "to_session": "qa-pay#18",
+        "status": "in_progress",
+        "active_facts": [
+          {
+            "key": "key_scope_active",
+            "value": "account_and_key",
+            "source": "payments/idempotency.sql"
+          },
+          {
+            "key": "idem_ttl_h",
+            "value": 24,
+            "source": "payments/idempotency.sql"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "key_scope_old",
+            "value": "global",
+            "disposition": "superseded",
+            "reason": "Allowed cross-tenant key collision",
+            "replaced_by": "key_scope_active"
+          },
+          {
+            "key": "idem_ttl_old_h",
+            "value": 1,
+            "disposition": "superseded",
+            "reason": "Mobile retries after outages exceeded 1h",
+            "replaced_by": "idem_ttl_h"
+          },
+          {
+            "key": "stripe_dup_webhook",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Audit log proved single webhook and client 504 retry"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-client-dedupe-only",
+            "summary": "Rely on UI button disable for charge dedupe",
+            "status": "rejected",
+            "rationale": "Fails under mobile network retries"
+          },
+          {
+            "id": "d-pg-unique-idx",
+            "summary": "Add unique index on (account_id, idempotency_key)",
+            "status": "accepted",
+            "rationale": "Guarantees exactly-once charge creation"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-migration-lock",
+            "summary": "Non-concurrent index build blocked staging writes",
+            "resolved": true
+          },
+          {
+            "id": "b-replay-suite",
+            "summary": "Missing automated 504-retry integration test",
+            "resolved": false,
+            "owner": "qa-pay#18"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "payments/idempotency.sql",
+            "sha256_prefix": "5566778899aabbcc",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Run 504-retry concurrency test against staging checkout"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "key_scope_active": "account_and_key",
+          "idem_ttl_h": 24
+        },
+        "accepted_decisions": [
+          "d-pg-unique-idx"
+        ],
+        "open_blockers": [
+          "b-replay-suite"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "idem_ttl_old_h",
+          "key_scope_old",
+          "stripe_dup_webhook"
+        ],
+        "superseded_values_by_active_key": {
+          "key_scope_active": [
+            "global"
+          ],
+          "idem_ttl_h": [
+            1
+          ]
+        },
+        "rejected_decisions": [
+          "d-client-dedupe-only"
+        ],
+        "resolved_blockers": [
+          "b-migration-lock"
+        ]
+      }
+    },
+    {
+      "id": "adv18-dns-failover-ttl",
+      "domain": "dns-routing",
+      "prose": "Handoff `adv18-dns-failover-ttl` from `net-sre#48` to `dr-lead#49` (status: `done`).\nDR failover drill completed cleanly. Earlier zone records had `dns_ttl_old_s` = 3600 and `primary_pop_old` = \"iad-1\", both superseded during the drill. A transient alert claiming `dnssec_broken` = true was refuted by `dig +dnssec` (AD flag set). Active verified facts from `dns/zone.json` and `dig +dnssec`: `dns_ttl_s` = 60, `primary_pop_active` = \"lhr-2\", and `dnssec_valid` = true.\nDecisions: `d-disable-dnssec` (turn off DNSSEC to simplify zone swap) was rejected; `d-ttl-60s` (keep 60s failover TTL on edge apex alias) was accepted.\nBlockers: `b-healthcheck-flap` (false-positive ICMP check on lhr-2) is resolved \u2014 zero open blockers.\nVerified files: `dns/zone.json` (status `verified`). Drill closed.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv18-dns-failover-ttl",
+        "from_session": "net-sre#48",
+        "to_session": "dr-lead#49",
+        "status": "done",
+        "active_facts": [
+          {
+            "key": "dns_ttl_s",
+            "value": 60,
+            "source": "dns/zone.json"
+          },
+          {
+            "key": "primary_pop_active",
+            "value": "lhr-2",
+            "source": "dns/zone.json"
+          },
+          {
+            "key": "dnssec_valid",
+            "value": true,
+            "source": "dig +dnssec"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "dns_ttl_old_s",
+            "value": 3600,
+            "disposition": "superseded",
+            "reason": "1h TTL violated 5m RTO failover target",
+            "replaced_by": "dns_ttl_s"
+          },
+          {
+            "key": "primary_pop_old",
+            "value": "iad-1",
+            "disposition": "superseded",
+            "reason": "Switched primary PoP to lhr-2 for EU traffic",
+            "replaced_by": "primary_pop_active"
+          },
+          {
+            "key": "dnssec_broken",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "dig +dnssec confirmed AD validation flag"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-disable-dnssec",
+            "summary": "Disable DNSSEC during failover drill",
+            "status": "rejected",
+            "rationale": "Downgrades domain integrity guarantees"
+          },
+          {
+            "id": "d-ttl-60s",
+            "summary": "Maintain 60s TTL on apex failover record",
+            "status": "accepted",
+            "rationale": "Meets 5m RTO without excessive resolver QPS"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-healthcheck-flap",
+            "summary": "False-positive ICMP probe on lhr-2",
+            "resolved": true,
+            "owner": "net-sre#48"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "dns/zone.json",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": []
+      },
+      "ground_truth": {
+        "active_facts": {
+          "dns_ttl_s": 60,
+          "primary_pop_active": "lhr-2",
+          "dnssec_valid": true
+        },
+        "accepted_decisions": [
+          "d-ttl-60s"
+        ],
+        "open_blockers": [],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "dns_ttl_old_s",
+          "dnssec_broken",
+          "primary_pop_old"
+        ],
+        "superseded_values_by_active_key": {
+          "dns_ttl_s": [
+            3600
+          ],
+          "primary_pop_active": [
+            "iad-1"
+          ]
+        },
+        "rejected_decisions": [
+          "d-disable-dnssec"
+        ],
+        "resolved_blockers": [
+          "b-healthcheck-flap"
+        ]
+      }
+    },
+    {
+      "id": "adv19-lease-fencing-token",
+      "domain": "distributed-locks",
+      "prose": "Handoff `adv19-lease-fencing-token` from `dist-dev#59` to `storage-eng#60` (status: `blocked`).\nSplit-brain lock fix: the old worker held a 120s lease (`lease_old_s` = 120) with no fencing token; `lease_old_s` is superseded. Ignore the hypothesis `etcd_quorum_lost` = true \u2014 etcd metrics refuted any quorum loss (the duplicate write happened after a 45s JVM GC pause). Active verified facts from `locks/lease.rs`: `lease_active_s` = 15 and `fencing_required` = true.\nDecisions: `d-trust-wallclock` (rely on worker wall-clock expiry check) was rejected because GC pauses defeat client clocks; `d-monotonic-fence` (require monotonic fencing token on every storage write) was accepted.\nBlockers: `b-gc-flags` (G1GC pause tuning on worker) is resolved; `b-storage-guard` (storage service has not yet deployed fencing-token rejection check) is open.\nVerified files: `locks/lease.rs` (status `pass`). Next action: deploy fencing-token check on storage write endpoint.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv19-lease-fencing-token",
+        "from_session": "dist-dev#59",
+        "to_session": "storage-eng#60",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "lease_active_s",
+            "value": 15,
+            "source": "locks/lease.rs"
+          },
+          {
+            "key": "fencing_required",
+            "value": true,
+            "source": "locks/lease.rs"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "lease_old_s",
+            "value": 120,
+            "disposition": "superseded",
+            "reason": "Slow failover after dead workers",
+            "replaced_by": "lease_active_s"
+          },
+          {
+            "key": "etcd_quorum_lost",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "etcd metrics showed continuous leader stability"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-trust-wallclock",
+            "summary": "Rely on client wall-clock lease check",
+            "status": "rejected",
+            "rationale": "GC pauses invalidate client-side expiry checks"
+          },
+          {
+            "id": "d-monotonic-fence",
+            "summary": "Enforce monotonic fencing tokens in storage",
+            "status": "accepted",
+            "rationale": "Prevents stale workers from overwriting newer state"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-gc-flags",
+            "summary": "Long G1GC stop-the-world pauses",
+            "resolved": true
+          },
+          {
+            "id": "b-storage-guard",
+            "summary": "Storage write API not yet rejecting stale fencing tokens",
+            "resolved": false,
+            "owner": "storage-eng#60"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "locks/lease.rs",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Deploy monotonic fencing-token rejection check on storage write endpoint"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "lease_active_s": 15,
+          "fencing_required": true
+        },
+        "accepted_decisions": [
+          "d-monotonic-fence"
+        ],
+        "open_blockers": [
+          "b-storage-guard"
+        ],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "etcd_quorum_lost",
+          "lease_old_s"
+        ],
+        "superseded_values_by_active_key": {
+          "lease_active_s": [
+            120
+          ]
+        },
+        "rejected_decisions": [
+          "d-trust-wallclock"
+        ],
+        "resolved_blockers": [
+          "b-gc-flags"
+        ]
+      }
+    },
+    {
+      "id": "adv20-apns-cert-renewal",
+      "domain": "mobile-push",
+      "prose": "Handoff `adv20-apns-cert-renewal` from `mobile-ops#20` to `ios-eng#21` (status: `handoff`).\nPush notification migration: the legacy `.p12` certificate (`auth_mode_old` = \"p12-cert\") expiring next week is superseded; we moved to token-based `.p8` auth (`auth_mode_active` = \"p8-jwt\", verified in `push/apns.yaml`). Also superseded: `apns_env_old` = \"sandbox\" (testing leftover). We refuted `bundle_id_changed` = true \u2014 bundle ID remained unchanged. Active facts: `auth_mode_active` = \"p8-jwt\", `apns_env_active` = \"production\", and `key_id` = \"AB12CD34EF\".\nDecisions: `d-renew-p12` (renew annual .p12 cert again) was rejected due to yearly outage risk; `d-switch-p8` (adopt non-expiring .p8 JWT signing key) was accepted.\nBlockers: `b-vault-path` (missing Vault read policy for new key) is resolved; `b-silent-push-qa` (iOS background silent-push test still pending) is open.\nVerified files: `push/apns.yaml` (sha256 `77889900aabbccdd`, status `verified`). Next action: run iOS silent-push test on production topic.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv20-apns-cert-renewal",
+        "from_session": "mobile-ops#20",
+        "to_session": "ios-eng#21",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "auth_mode_active",
+            "value": "p8-jwt",
+            "source": "push/apns.yaml"
+          },
+          {
+            "key": "apns_env_active",
+            "value": "production",
+            "source": "push/apns.yaml"
+          },
+          {
+            "key": "key_id",
+            "value": "AB12CD34EF",
+            "source": "Vault secret metadata"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "auth_mode_old",
+            "value": "p12-cert",
+            "disposition": "superseded",
+            "reason": "Annual cert rotation caused recurring expiry risk",
+            "replaced_by": "auth_mode_active"
+          },
+          {
+            "key": "apns_env_old",
+            "value": "sandbox",
+            "disposition": "superseded",
+            "reason": "Staging test config replaced for release",
+            "replaced_by": "apns_env_active"
+          },
+          {
+            "key": "bundle_id_changed",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "App Store Connect confirmed bundle ID unchanged"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-renew-p12",
+            "summary": "Renew annual .p12 push certificate",
+            "status": "rejected",
+            "rationale": "Creates yearly expiry outage risk"
+          },
+          {
+            "id": "d-switch-p8",
+            "summary": "Migrate to non-expiring .p8 JWT key",
+            "status": "accepted",
+            "rationale": "Eliminates annual cert rotation across topics"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-vault-path",
+            "summary": "Missing Vault read policy for .p8 key",
+            "resolved": true
+          },
+          {
+            "id": "b-silent-push-qa",
+            "summary": "iOS background silent-push QA check pending",
+            "resolved": false,
+            "owner": "ios-eng#21"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "push/apns.yaml",
+            "sha256_prefix": "77889900aabbccdd",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Run iOS background silent-push QA check on production topic"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "auth_mode_active": "p8-jwt",
+          "apns_env_active": "production",
+          "key_id": "AB12CD34EF"
+        },
+        "accepted_decisions": [
+          "d-switch-p8"
+        ],
+        "open_blockers": [
+          "b-silent-push-qa"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "apns_env_old",
+          "auth_mode_old",
+          "bundle_id_changed"
+        ],
+        "superseded_values_by_active_key": {
+          "auth_mode_active": [
+            "p12-cert"
+          ],
+          "apns_env_active": [
+            "sandbox"
+          ]
+        },
+        "rejected_decisions": [
+          "d-renew-p12"
+        ],
+        "resolved_blockers": [
+          "b-vault-path"
+        ]
+      }
+    },
+    {
+      "id": "adv21-build-cache-poison",
+      "domain": "ci-build-cache",
+      "prose": "Handoff `adv21-build-cache-poison` from `ci-eng#33` to `sec-ops#34` (status: `blocked`).\nCI sccache corruption triage: PR builds originally shared one read-write cache bucket (`cache_mode_old` = \"shared-rw\") keyed only by `Cargo.lock` (`cache_key_old` = \"lockfile-only\"), both now superseded. We refuted `rustc_miscompile` = true \u2014 clean non-cached builds produced bit-identical binaries. Active verified facts from `ci/sccache.toml`: `cache_mode_active` = \"branch-isolated-ro-pr\" and `cache_key_active` = \"lockfile_plus_rustc_sha\".\nDecisions: `d-disable-cache-all` (permanently disable sccache everywhere) was rejected because CI time jumps from 4m to 22m; `d-isolate-pr-cache` (restrict PR runners to read-only main cache plus isolated write prefix) was accepted.\nBlockers: `b-purge-bucket` (corrupted artifacts in old bucket) is resolved; `b-signing-check` (artifact SHA-256 verification hook not yet enabled on runner) is open.\nVerified files: `ci/sccache.toml` (status `pass`). Next action: enable SHA-256 cache verification hook on CI runners.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv21-build-cache-poison",
+        "from_session": "ci-eng#33",
+        "to_session": "sec-ops#34",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "cache_mode_active",
+            "value": "branch-isolated-ro-pr",
+            "source": "ci/sccache.toml"
+          },
+          {
+            "key": "cache_key_active",
+            "value": "lockfile_plus_rustc_sha",
+            "source": "ci/sccache.toml"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "cache_mode_old",
+            "value": "shared-rw",
+            "disposition": "superseded",
+            "reason": "Allowed untrusted PR branches to overwrite main cache",
+            "replaced_by": "cache_mode_active"
+          },
+          {
+            "key": "cache_key_old",
+            "value": "lockfile-only",
+            "disposition": "superseded",
+            "reason": "Mixed artifacts across rustc point releases",
+            "replaced_by": "cache_key_active"
+          },
+          {
+            "key": "rustc_miscompile",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Clean no-cache builds produced bit-identical binaries"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-disable-cache-all",
+            "summary": "Disable build cache globally",
+            "status": "rejected",
+            "rationale": "Regresses CI duration from 4m to 22m"
+          },
+          {
+            "id": "d-isolate-pr-cache",
+            "summary": "Give PR runners read-only access to main cache",
+            "status": "accepted",
+            "rationale": "Prevents cross-branch cache poisoning"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-purge-bucket",
+            "summary": "Corrupted artifacts in legacy cache bucket",
+            "resolved": true
+          },
+          {
+            "id": "b-signing-check",
+            "summary": "SHA-256 cache verification hook not yet enabled",
+            "resolved": false,
+            "owner": "sec-ops#34"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "ci/sccache.toml",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Enable SHA-256 cache verification hook on CI runners"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "cache_mode_active": "branch-isolated-ro-pr",
+          "cache_key_active": "lockfile_plus_rustc_sha"
+        },
+        "accepted_decisions": [
+          "d-isolate-pr-cache"
+        ],
+        "open_blockers": [
+          "b-signing-check"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "cache_key_old",
+          "cache_mode_old",
+          "rustc_miscompile"
+        ],
+        "superseded_values_by_active_key": {
+          "cache_mode_active": [
+            "shared-rw"
+          ],
+          "cache_key_active": [
+            "lockfile-only"
+          ]
+        },
+        "rejected_decisions": [
+          "d-disable-cache-all"
+        ],
+        "resolved_blockers": [
+          "b-purge-bucket"
+        ]
+      }
+    },
+    {
+      "id": "adv22-graphql-nplus1-cap",
+      "domain": "api-performance",
+      "prose": "Handoff `adv22-graphql-nplus1-cap` from `api-perf#41` to `graphql-team#42` (status: `handoff`).\nQuery depth & timeout update: earlier we tried raising the subgraph timeout from 2s to `timeout_old_ms` = 15000 and capping query depth at `depth_old` = 12; both are superseded because deep nested queries still saturated worker threads. Refuted claim: `introspection_leak` = true (production already returns 403 on `__schema` introspection). Active verified facts from `gateway/limits.json`: `timeout_active_ms` = 3000, `depth_active` = 6, and `dataloader_enabled` = true.\nDecisions: `d-raise-timeout-30s` (raise GraphQL timeout to 30s) was rejected because it hides N+1 loops; `d-cap-depth-6` (enforce max depth 6 and complexity score 500) was accepted, and `d-batch-loader` (enable DataLoader batching on orders subgraph) was accepted.\nBlockers: `b-loader-leak` (per-request DataLoader cache leaked across requests) is resolved; `b-mobile-query` (legacy mobile v1.9 sends depth-7 profile query) is open.\nVerified files: `gateway/limits.json` (status `pass`). Next action: migrate mobile v1.9 profile query to depth <= 6.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv22-graphql-nplus1-cap",
+        "from_session": "api-perf#41",
+        "to_session": "graphql-team#42",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "timeout_active_ms",
+            "value": 3000,
+            "source": "gateway/limits.json"
+          },
+          {
+            "key": "depth_active",
+            "value": 6,
+            "source": "gateway/limits.json"
+          },
+          {
+            "key": "dataloader_enabled",
+            "value": true,
+            "source": "gateway/limits.json"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "timeout_old_ms",
+            "value": 15000,
+            "disposition": "superseded",
+            "reason": "Masked N+1 stalls and pinned worker threads",
+            "replaced_by": "timeout_active_ms"
+          },
+          {
+            "key": "depth_old",
+            "value": 12,
+            "disposition": "superseded",
+            "reason": "Permitted exponential nested fan-out",
+            "replaced_by": "depth_active"
+          },
+          {
+            "key": "introspection_leak",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "Production gateway returns 403 on __schema"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-raise-timeout-30s",
+            "summary": "Raise gateway timeout to 30 seconds",
+            "status": "rejected",
+            "rationale": "Hides N+1 queries and exhausts thread pool"
+          },
+          {
+            "id": "d-cap-depth-6",
+            "summary": "Enforce max query depth 6 and complexity 500",
+            "status": "accepted",
+            "rationale": "Bounds worst-case subgraph fan-out"
+          },
+          {
+            "id": "d-batch-loader",
+            "summary": "Enable per-request DataLoader batching",
+            "status": "accepted",
+            "rationale": "Eliminates N+1 database queries on orders"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-loader-leak",
+            "summary": "DataLoader cache shared across requests",
+            "resolved": true
+          },
+          {
+            "id": "b-mobile-query",
+            "summary": "Legacy mobile v1.9 sends depth-7 profile query",
+            "resolved": false,
+            "owner": "graphql-team#42"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "gateway/limits.json",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Flatten mobile v1.9 profile query to depth <= 6"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "timeout_active_ms": 3000,
+          "depth_active": 6,
+          "dataloader_enabled": true
+        },
+        "accepted_decisions": [
+          "d-batch-loader",
+          "d-cap-depth-6"
+        ],
+        "open_blockers": [
+          "b-mobile-query"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "depth_old",
+          "introspection_leak",
+          "timeout_old_ms"
+        ],
+        "superseded_values_by_active_key": {
+          "timeout_active_ms": [
+            15000
+          ],
+          "depth_active": [
+            12
+          ]
+        },
+        "rejected_decisions": [
+          "d-raise-timeout-30s"
+        ],
+        "resolved_blockers": [
+          "b-loader-leak"
+        ]
+      }
+    },
+    {
+      "id": "adv23-kafka-consumer-lag",
+      "domain": "streaming-queues",
+      "prose": "Handoff `adv23-kafka-consumer-lag` from `stream-dev#73` to `data-sre#74` (status: `in_progress`).\nConsumer rebalance storm notes: we started with `poll_records_old` = 5000 and `session_timeout_old_ms` = 10000; both are superseded because processing 5000 records exceeded max.poll.interval and triggered endless rebalances. Also refuted: `broker_disk_full` = true (all 6 brokers sit under 52% disk). Active verified facts from `stream/consumer.properties`: `poll_records_active` = 250, `session_timeout_ms` = 45000, and `partitions_count` = 24.\nDecisions: `d-auto-commit` (enable auto-commit every 1s) was rejected because it drops unprocessed events on crash; `d-coop-sticky` (switch assignor to CooperativeStickyAssignor) was accepted.\nBlockers: `b-rebalance-loop` (stop-the-world eager rebalances) is resolved; `b-dlq-schema` (dead-letter topic still missing Avro schema v3) is open.\nVerified files: `stream/consumer.properties` (status `verified`). Next action: register Avro schema v3 on dead-letter topic.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv23-kafka-consumer-lag",
+        "from_session": "stream-dev#73",
+        "to_session": "data-sre#74",
+        "status": "in_progress",
+        "active_facts": [
+          {
+            "key": "poll_records_active",
+            "value": 250,
+            "source": "stream/consumer.properties"
+          },
+          {
+            "key": "session_timeout_ms",
+            "value": 45000,
+            "source": "stream/consumer.properties"
+          },
+          {
+            "key": "partitions_count",
+            "value": 24,
+            "source": "kafka-topics --describe"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "poll_records_old",
+            "value": 5000,
+            "disposition": "superseded",
+            "reason": "Exceeded max.poll.interval and caused rebalances",
+            "replaced_by": "poll_records_active"
+          },
+          {
+            "key": "session_timeout_old_ms",
+            "value": 10000,
+            "disposition": "superseded",
+            "reason": "Too aggressive during GC pauses",
+            "replaced_by": "session_timeout_ms"
+          },
+          {
+            "key": "broker_disk_full",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "All 6 brokers below 52% disk utilization"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-auto-commit",
+            "summary": "Enable 1s Kafka auto-commit",
+            "status": "rejected",
+            "rationale": "Risks silent event loss on consumer crash"
+          },
+          {
+            "id": "d-coop-sticky",
+            "summary": "Adopt CooperativeStickyAssignor",
+            "status": "accepted",
+            "rationale": "Avoids stop-the-world partition revocations"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-rebalance-loop",
+            "summary": "Eager rebalance loop halting lag drain",
+            "resolved": true
+          },
+          {
+            "id": "b-dlq-schema",
+            "summary": "Dead-letter topic missing Avro schema v3",
+            "resolved": false,
+            "owner": "data-sre#74"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "stream/consumer.properties",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Register Avro schema v3 on dead-letter topic"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "poll_records_active": 250,
+          "session_timeout_ms": 45000,
+          "partitions_count": 24
+        },
+        "accepted_decisions": [
+          "d-coop-sticky"
+        ],
+        "open_blockers": [
+          "b-dlq-schema"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "broker_disk_full",
+          "poll_records_old",
+          "session_timeout_old_ms"
+        ],
+        "superseded_values_by_active_key": {
+          "poll_records_active": [
+            5000
+          ],
+          "session_timeout_ms": [
+            10000
+          ]
+        },
+        "rejected_decisions": [
+          "d-auto-commit"
+        ],
+        "resolved_blockers": [
+          "b-rebalance-loop"
+        ]
+      }
+    },
+    {
+      "id": "adv24-schema-v3-compat",
+      "domain": "schema-evolution",
+      "prose": "Handoff `adv24-schema-v3-compat` from `core-arch#84` to `sdk-maint#85` (status: `handoff`).\nWire encoding evolution check: branch B tried bumping `wire_ver_draft` = 2 and dropping `crc_enabled_draft` = false to save 4 bytes per frame; BOTH are superseded/refuted \u2014 we kept `wire_version` = 1 and `crc32_required` = true because the 64-bit `encoding_id` already distinguishes schemas without breaking framing, and 4 bytes is trivial for fail-closed integrity. Verified from `crates/sig-dsl-core/src/wire.rs`: `wire_version` = 1, `crc32_required` = true, and `schemas_registered` = 4.\nDecisions: `d-drop-crc` (remove 4-byte CRC-32 trailer) was rejected for safety; `d-encoding-id-dispatch` (dispatch all 4 schemas via 64-bit SHA-256 prefix encoding_id) was accepted.\nBlockers: `b-varint-overflow` (crafted 10-byte varint panic) is resolved; zero open blockers remain.\nVerified files: `crates/sig-dsl-core/src/wire.rs` (sha256 `11223344aabbccdd`, status `pass`). Next action: publish updated wire encoding_id table in README.md.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv24-schema-v3-compat",
+        "from_session": "core-arch#84",
+        "to_session": "sdk-maint#85",
+        "status": "handoff",
+        "active_facts": [
+          {
+            "key": "wire_version",
+            "value": 1,
+            "source": "crates/sig-dsl-core/src/wire.rs"
+          },
+          {
+            "key": "crc32_required",
+            "value": true,
+            "source": "crates/sig-dsl-core/src/wire.rs"
+          },
+          {
+            "key": "schemas_registered",
+            "value": 4,
+            "source": "SchemaKind enum"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "wire_ver_draft",
+            "value": 2,
+            "disposition": "superseded",
+            "reason": "64-bit encoding_id handles new schemas cleanly on v1",
+            "replaced_by": "wire_version"
+          },
+          {
+            "key": "crc_enabled_draft",
+            "value": false,
+            "disposition": "refuted",
+            "reason": "4-byte CRC-32 trailer is mandatory for fail-closed decode"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-drop-crc",
+            "summary": "Remove 4-byte IEEE CRC-32 trailer",
+            "status": "rejected",
+            "rationale": "Breaks fail-closed corruption detection"
+          },
+          {
+            "id": "d-encoding-id-dispatch",
+            "summary": "Dispatch schemas by 64-bit SHA-256 prefix encoding_id",
+            "status": "accepted",
+            "rationale": "Cleanly scales to new schemas on wire v1"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-varint-overflow",
+            "summary": "10-byte malformed varint panic",
+            "resolved": true,
+            "owner": "core-arch#84"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "crates/sig-dsl-core/src/wire.rs",
+            "sha256_prefix": "11223344aabbccdd",
+            "check_status": "pass"
+          }
+        ],
+        "next_actions": [
+          "Document 64-bit encoding_id table in README.md"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "wire_version": 1,
+          "crc32_required": true,
+          "schemas_registered": 4
+        },
+        "accepted_decisions": [
+          "d-encoding-id-dispatch"
+        ],
+        "open_blockers": [],
+        "superseded_count_must_not_leak": 2,
+        "superseded_keys": [
+          "crc_enabled_draft",
+          "wire_ver_draft"
+        ],
+        "superseded_values_by_active_key": {
+          "wire_version": [
+            2
+          ]
+        },
+        "rejected_decisions": [
+          "d-drop-crc"
+        ],
+        "resolved_blockers": [
+          "b-varint-overflow"
+        ]
+      }
+    },
+    {
+      "id": "adv25-pitr-restore-drill",
+      "domain": "backup-recovery",
+      "prose": "Handoff `adv25-pitr-restore-drill` from `dba-drill#95` to `eng-lead#96` (status: `blocked`).\nQuarterly Postgres PITR restore audit: our first test restore pointed at `wal_bucket_old` = \"pg-wal-legacy\" and measured `rto_old_min` = 48 before parallel WAL prefetch; both are superseded. Ignore the stale Slack post saying `checksum_mismatch` = true \u2014 `pg_verifybackup` refuted any page corruption (0 mismatches). Active verified facts from `dr/pitr_report.json`: `wal_bucket_active` = \"pg-wal-eu-v2\", `rto_actual_min` = 11, and `rpo_target_s` = 60.\nDecisions: `d-skip-verify` (skip `pg_verifybackup` to shave 3 minutes off RTO) was rejected; `d-parallel-wal` (enable 8-thread WAL prefetch during restore) was accepted.\nBlockers: `b-wal-iam` (cross-account KMS decrypt on WAL archive) is resolved; `b-runbook-drift` (on-call runbook still references `pg-wal-legacy`) is open and `b-cron-alert` (missing alert if WAL upload lags > 60s) is open.\nVerified files: `dr/pitr_report.json` (sha256 `deadbeef12345678`, status `verified`). Next actions: update on-call runbook to `pg-wal-eu-v2` and add 60s WAL lag alert.",
+      "handoff": {
+        "schema": "peer-handoff/v1",
+        "id": "adv25-pitr-restore-drill",
+        "from_session": "dba-drill#95",
+        "to_session": "eng-lead#96",
+        "status": "blocked",
+        "active_facts": [
+          {
+            "key": "wal_bucket_active",
+            "value": "pg-wal-eu-v2",
+            "source": "dr/pitr_report.json"
+          },
+          {
+            "key": "rto_actual_min",
+            "value": 11,
+            "source": "dr/pitr_report.json"
+          },
+          {
+            "key": "rpo_target_s",
+            "value": 60,
+            "source": "dr/pitr_report.json"
+          }
+        ],
+        "superseded_claims": [
+          {
+            "key": "wal_bucket_old",
+            "value": "pg-wal-legacy",
+            "disposition": "superseded",
+            "reason": "Decommissioned legacy archive bucket",
+            "replaced_by": "wal_bucket_active"
+          },
+          {
+            "key": "rto_old_min",
+            "value": 48,
+            "disposition": "superseded",
+            "reason": "Single-threaded WAL replay replaced by 8-thread prefetch",
+            "replaced_by": "rto_actual_min"
+          },
+          {
+            "key": "checksum_mismatch",
+            "value": true,
+            "disposition": "refuted",
+            "reason": "pg_verifybackup confirmed 0 page checksum mismatches"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "d-skip-verify",
+            "summary": "Skip pg_verifybackup during restore",
+            "status": "rejected",
+            "rationale": "Risks promoting silently corrupted pages"
+          },
+          {
+            "id": "d-parallel-wal",
+            "summary": "Enable 8-thread parallel WAL prefetch",
+            "status": "accepted",
+            "rationale": "Cut restore RTO from 48m to 11m"
+          }
+        ],
+        "open_blockers": [
+          {
+            "id": "b-wal-iam",
+            "summary": "Cross-account KMS decrypt missing on WAL archive",
+            "resolved": true
+          },
+          {
+            "id": "b-runbook-drift",
+            "summary": "On-call runbook still lists pg-wal-legacy",
+            "resolved": false,
+            "owner": "dba-drill#95"
+          },
+          {
+            "id": "b-cron-alert",
+            "summary": "Missing alert when WAL upload lags > 60s",
+            "resolved": false,
+            "owner": "eng-lead#96"
+          }
+        ],
+        "verified_files": [
+          {
+            "path": "dr/pitr_report.json",
+            "sha256_prefix": "deadbeef12345678",
+            "check_status": "verified"
+          }
+        ],
+        "next_actions": [
+          "Update on-call runbook to reference pg-wal-eu-v2",
+          "Add alert when WAL archive upload lags > 60s"
+        ]
+      },
+      "ground_truth": {
+        "active_facts": {
+          "wal_bucket_active": "pg-wal-eu-v2",
+          "rto_actual_min": 11,
+          "rpo_target_s": 60
+        },
+        "accepted_decisions": [
+          "d-parallel-wal"
+        ],
+        "open_blockers": [
+          "b-cron-alert",
+          "b-runbook-drift"
+        ],
+        "superseded_count_must_not_leak": 3,
+        "superseded_keys": [
+          "checksum_mismatch",
+          "rto_old_min",
+          "wal_bucket_old"
+        ],
+        "superseded_values_by_active_key": {
+          "wal_bucket_active": [
+            "pg-wal-legacy"
+          ],
+          "rto_actual_min": [
+            48
+          ]
+        },
+        "rejected_decisions": [
+          "d-skip-verify"
+        ],
+        "resolved_blockers": [
+          "b-wal-iam"
+        ]
+      }
+    }
+  ]
+}
