@@ -1,3 +1,5 @@
+#![allow(clippy::should_implement_trait)]
+
 use crate::read::{eval_read, ReadPath};
 use serde_json::{Number, Value};
 use std::cmp::Ordering;

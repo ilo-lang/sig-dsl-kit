@@ -100,10 +100,10 @@ fn detect_project_boundaries(project_dir: &Path) -> Vec<PathBuf> {
 
     let mut cur = canonical_start.as_path();
     while let Some(parent) = cur.parent() {
-        if cur.join(".git").exists() || cur.join("Cargo.toml").exists() {
-            if !boundaries.iter().any(|b| b == cur) {
-                boundaries.push(cur.to_path_buf());
-            }
+        if (cur.join(".git").exists() || cur.join("Cargo.toml").exists())
+            && !boundaries.iter().any(|b| b == cur)
+        {
+            boundaries.push(cur.to_path_buf());
         }
         cur = parent;
     }

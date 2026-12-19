@@ -9,7 +9,8 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-authors = ["sig-dsl-kit contributors"]
+repository = "https://github.com/ilo-lang/sig-dsl-kit"
+authors = ["Daniel John Morris <dan@ilo-lang.dev>"]
 
 [workspace.dependencies]
 chrono = { version = "0.4", features = ["clock", "std"] }

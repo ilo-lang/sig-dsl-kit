@@ -69,6 +69,8 @@ cargo test --workspace --offline
 ./target/debug/sig-dsl mcp
 ```
 
+See [docs/peer-bus-handoff-workflow.md](docs/peer-bus-handoff-workflow.md) for wiring `sig-dsl mcp` (`peer-handoff/v1`) and `ilo mcp` (`ilo_sandbox_run`) into live multi-agent `peer-bus` workflows.
+
 ## Wave 2 Multi-Model Adversarial Benchmark ($0.00 on Spark, 2026-12-19)
 
 Measured at `$0.00` spend (`temperature=0`) across 3 Spark reasoning models (`DeepSeek-V4.1-Flash-1214` on `spark1` with `workers=1`, `Qwen4-35B-FP8` on `spark3` with `workers=2`, `Inkling-2-Mini` on `spark4` with `workers=1`); raw results saved to `../research/wave2-trackB-multimodel-handoffs-2026-12-19.json`:

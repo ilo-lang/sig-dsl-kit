@@ -5,12 +5,12 @@ use crate::model::{
 };
 use serde_json::{Map, Value};
 
-pub const WAKE_GATE_SCHEMA_JSON: &str = include_str!("../../../schemas/wake-gate.v1.schema.json");
-pub const HANDOFF_SCHEMA_JSON: &str = include_str!("../../../schemas/handoff.v1.schema.json");
+pub const WAKE_GATE_SCHEMA_JSON: &str = include_str!("../schemas/wake-gate.v1.schema.json");
+pub const HANDOFF_SCHEMA_JSON: &str = include_str!("../schemas/handoff.v1.schema.json");
 pub const PEER_HANDOFF_SCHEMA_JSON: &str =
-    include_str!("../../../schemas/peer-handoff.v1.schema.json");
+    include_str!("../schemas/peer-handoff.v1.schema.json");
 pub const TOOL_POLICY_SCHEMA_JSON: &str =
-    include_str!("../../../schemas/tool-policy.v1.schema.json");
+    include_str!("../schemas/tool-policy.v1.schema.json");
 
 pub fn schema_json_for(kind: SchemaKind) -> &'static str {
     match kind {

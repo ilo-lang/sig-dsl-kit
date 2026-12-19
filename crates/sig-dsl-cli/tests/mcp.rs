@@ -320,8 +320,8 @@ fn mcp_initialize_tools_list_roundtrip_tamper_and_key_boundary() {
     // 6. Tampered receipt HMAC fails closed
     let mut bad_receipt = receipt.clone();
     let old_hmac = bad_receipt["hmac_sha256"].as_str().unwrap().to_string();
-    let flipped_hmac = if old_hmac.starts_with('0') {
-        format!("1{}", &old_hmac[1..])
+    let flipped_hmac = if let Some(rest) = old_hmac.strip_prefix('0') {
+        format!("1{rest}")
     } else {
         format!("0{}", &old_hmac[1..])
     };

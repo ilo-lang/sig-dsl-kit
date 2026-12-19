@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sig-dsl.local/schemas/wake-gate/v1.schema.json",
+  "title": "Wake-Gate Policy Rule (wake-gate/v1)",
+  "description": "Declarative agent policy and wake-gate rule. Uses a bounded non-executable read path grammar: root := event|payload|state|meta followed by 0..4 steps (.field, [index], .len(), .exists()).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "event_source",
+    "when",
+    "quiet_window_s",
+    "extract",
+    "emit"
+  ],
+  "properties": {
+    "schema": {
+      "const": "wake-gate/v1",
+      "description": "Fixed schema identifier."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,63}$",
+      "minLength": 2,
+      "maxLength": 64,
+      "description": "Stable lowercase rule identifier."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "description": "Positive integer rule revision."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Optional human description (non-semantic; excluded from canonical content digest)."
+    },
+    "comment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Optional authoring note (non-semantic; excluded from canonical content digest)."
+    },
+    "event_source": {
+      "type": "string",
+      "enum": ["sensor", "peer", "timer", "webhook", "system"],
+      "description": "Ingress event category."
+    },
+    "when": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "op"],
+      "description": "Primary predicate over a bounded read path, with optional conjunctions in `and`.",
+      "properties": {
+        "read": {
+          "$ref": "#/$defs/read_path"
+        },
+        "op": {
+          "$ref": "#/$defs/predicate_op"
+        },
+        "value": {
+          "$ref": "#/$defs/predicate_value",
+          "description": "Comparison operand. Omit when op is `exists`. Must be a number for gt/gte/lt/lte, non-empty string for contains, scalar for eq/ne, or non-empty scalar array (1..16) for in."
+        },
+        "and": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "description": "Optional additional predicates that must all hold.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["read", "op"],
+            "properties": {
+              "read": { "$ref": "#/$defs/read_path" },
+              "op": { "$ref": "#/$defs/predicate_op" },
+              "value": { "$ref": "#/$defs/predicate_value" }
+            }
+          }
+        }
+      }
+    },
+    "quiet_window_s": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400,
+      "description": "Cooldown window in seconds before this rule may fire again."
+    },
+    "extract": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "description": "Named bounded read paths copied into the wake payload. Every `as` alias must be unique.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["as", "read"],
+        "properties": {
+          "as": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "read": { "$ref": "#/$defs/read_path" },
+          "default": { "$ref": "#/$defs/scalar" }
+        }
+      }
+    },
+    "emit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "severity"],
+      "description": "Typed action emitted when `when` matches. `notify_human` and `escalate` require `channel`. `escalate` requires severity >= medium; `drop` requires severity <= low.",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["wake_agent", "log_only", "notify_human", "escalate", "drop"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "low", "medium", "high", "critical"]
+        },
+        "channel": {
+          "type": "string",
+          "pattern": "^[a-z0-9#][a-z0-9._:/-]{0,63}$",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "tags": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "read_path": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 160,
+      "description": "Non-executable read path: root (event|payload|state|meta) + 0..4 steps (.field, [0..1024], .len(), .exists()). No quotes, spaces, or calls."
+    },
+    "predicate_op": {
+      "type": "string",
+      "enum": ["eq", "ne", "gt", "gte", "lt", "lte", "exists", "in", "contains"]
+    },
+    "scalar": {
+      "type": ["string", "number", "boolean"]
+    },
+    "predicate_value": {
+      "oneOf": [
+        { "type": "string", "maxLength": 160 },
+        { "type": "number" },
+        { "type": "boolean" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/scalar" }
+        }
+      ]
+    }
+  }
+}

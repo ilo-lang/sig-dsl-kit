@@ -3,7 +3,11 @@ name = "sig-dsl-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
+readme = "../../README.md"
+keywords = ["dsl", "agents", "codec", "mcp", "hmac"]
+categories = ["encoding", "development-tools"]
 description = "Core compiler, 3-stage refusal pipeline, bounded read grammar, canonical normaliser, SIG dual-render wire codec, and external-key HMAC receipts for sig-dsl-kit."
 
 [dependencies]

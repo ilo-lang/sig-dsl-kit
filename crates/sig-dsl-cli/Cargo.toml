@@ -3,8 +3,10 @@ name = "sig-dsl-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
-description = "CLI for sig-dsl-kit (3-stage validation, canonical normalisation, SIG dual-render wire codec, bounded read evaluator, and external-key HMAC receipts)."
+readme = "../../README.md"
+description = "CLI and stdio MCP server for sig-dsl-kit (3-stage validation, canonical normalisation, SIG dual-render wire codec, bounded read evaluator, and external-key HMAC receipts)."
 
 [[bin]]
 name = "sig-dsl"

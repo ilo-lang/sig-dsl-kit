@@ -1013,8 +1013,7 @@ fn validate_allow_host(entry: &str, path: &str, diags: &mut Vec<Diagnostic>) {
         return;
     }
     if let Some(port_s) = port_opt {
-        let valid_port = !port_s.is_empty()
-            && !(port_s.len() > 1 && port_s.starts_with('0'))
+        let valid_port = !(port_s.is_empty() || (port_s.len() > 1 && port_s.starts_with('0')))
             && port_s.bytes().all(|b| b.is_ascii_digit())
             && port_s.parse::<u16>().map(|p| p >= 1).unwrap_or(false);
         if !valid_port {

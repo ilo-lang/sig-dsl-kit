@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sig-dsl.local/schemas/handoff/v1.schema.json",
+  "title": "Typed Agent-to-Agent Handoff Packet (handoff/v1)",
+  "description": "Structured peer handoff packet separating active, superseded, and refuted facts, decisions, blockers, files, and verification checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "task",
+    "status",
+    "facts",
+    "decisions",
+    "blockers",
+    "files",
+    "checks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "handoff/v1",
+      "description": "Fixed schema identifier."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,63}$",
+      "minLength": 2,
+      "maxLength": 64,
+      "description": "Stable lowercase handoff packet identifier."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "description": "Positive integer packet revision."
+    },
+    "comment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Optional authoring note (non-semantic; excluded from canonical content digest)."
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "from_agent", "to_agent", "next_action"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "from_agent": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "to_agent": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "next_action": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": ["in_progress", "blocked", "ready_for_review", "done", "failed"],
+      "description": "Current task status. `blocked` requires >= 1 unresolved blocker; `done` forbids unresolved blockers and failed checks."
+    },
+    "facts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "description": "Typed facts with unique keys. Mark replaced facts `superseded` and disproved claims `refuted`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "value"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "value": { "type": ["string", "number", "boolean"] },
+          "status": {
+            "type": "string",
+            "enum": ["active", "superseded", "refuted"],
+            "default": "active"
+          },
+          "supersedes": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Optional key of an earlier fact in this packet whose status must be `superseded`."
+          }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "description": "Explicitly resolved or rejected decisions with unique ids.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "status"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "status": {
+            "type": "string",
+            "enum": ["accepted", "rejected", "superseded", "deferred"]
+          },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "description": "Known blockers with unique ids. `resolved` defaults to false.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "severity"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"]
+          },
+          "owner": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "resolved": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 32,
+      "description": "Relative repository file paths (no leading slash or `..`) with unique paths.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "action"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "action": {
+            "type": "string",
+            "enum": ["read", "created", "modified", "deleted", "keep"]
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "minLength": 8,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "description": "Executed or pending verification checks with unique names.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "outcome"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "outcome": {
+            "type": "string",
+            "enum": ["pass", "fail", "skip", "pending"]
+          },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 160 }
+        }
+      }
+    }
+  }
+}
