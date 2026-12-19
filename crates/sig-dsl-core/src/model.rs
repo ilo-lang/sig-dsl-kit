@@ -4,11 +4,15 @@ use std::cmp::Ordering;
 
 pub const SCHEMA_WAKE_GATE_V1: &str = "wake-gate/v1";
 pub const SCHEMA_HANDOFF_V1: &str = "handoff/v1";
+pub const SCHEMA_PEER_HANDOFF_V1: &str = "peer-handoff/v1";
+pub const SCHEMA_TOOL_POLICY_V1: &str = "tool-policy/v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SchemaKind {
     WakeGateV1,
     HandoffV1,
+    PeerHandoffV1,
+    ToolPolicyV1,
 }
 
 impl SchemaKind {
@@ -16,6 +20,8 @@ impl SchemaKind {
         match self {
             SchemaKind::WakeGateV1 => SCHEMA_WAKE_GATE_V1,
             SchemaKind::HandoffV1 => SCHEMA_HANDOFF_V1,
+            SchemaKind::PeerHandoffV1 => SCHEMA_PEER_HANDOFF_V1,
+            SchemaKind::ToolPolicyV1 => SCHEMA_TOOL_POLICY_V1,
         }
     }
 
@@ -23,6 +29,8 @@ impl SchemaKind {
         match s {
             SCHEMA_WAKE_GATE_V1 => Some(SchemaKind::WakeGateV1),
             SCHEMA_HANDOFF_V1 => Some(SchemaKind::HandoffV1),
+            SCHEMA_PEER_HANDOFF_V1 => Some(SchemaKind::PeerHandoffV1),
+            SCHEMA_TOOL_POLICY_V1 => Some(SchemaKind::ToolPolicyV1),
             _ => None,
         }
     }
@@ -31,6 +39,8 @@ impl SchemaKind {
         match self {
             SchemaKind::WakeGateV1 => 1,
             SchemaKind::HandoffV1 => 1,
+            SchemaKind::PeerHandoffV1 => 1,
+            SchemaKind::ToolPolicyV1 => 1,
         }
     }
 }
@@ -949,11 +959,374 @@ pub struct HandoffDoc {
     pub checks: Vec<CheckItem>,
 }
 
+// ---------- `peer-handoff/v1` AST ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PeerHandoffStatus {
+    InProgress,
+    Blocked,
+    Done,
+    Handoff,
+}
+
+impl PeerHandoffStatus {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "in_progress" => Some(Self::InProgress),
+            "blocked" => Some(Self::Blocked),
+            "done" => Some(Self::Done),
+            "handoff" => Some(Self::Handoff),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::InProgress => "in_progress",
+            Self::Blocked => "blocked",
+            Self::Done => "done",
+            Self::Handoff => "handoff",
+        }
+    }
+    pub fn wire_code(&self) -> u8 {
+        match self {
+            Self::InProgress => 0,
+            Self::Blocked => 1,
+            Self::Done => 2,
+            Self::Handoff => 3,
+        }
+    }
+    pub fn from_wire_code(c: u8) -> Option<Self> {
+        match c {
+            0 => Some(Self::InProgress),
+            1 => Some(Self::Blocked),
+            2 => Some(Self::Done),
+            3 => Some(Self::Handoff),
+            _ => None,
+        }
+    }
+    pub fn sig_short(&self) -> &'static str {
+        match self {
+            Self::InProgress => "ip",
+            Self::Blocked => "bk",
+            Self::Done => "dn",
+            Self::Handoff => "ho",
+        }
+    }
+    pub fn from_sig_short(s: &str) -> Option<Self> {
+        match s {
+            "ip" | "in_progress" => Some(Self::InProgress),
+            "bk" | "blocked" => Some(Self::Blocked),
+            "dn" | "done" => Some(Self::Done),
+            "ho" | "handoff" => Some(Self::Handoff),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveFactItem {
+    pub key: String,
+    pub value: Scalar,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClaimDisposition {
+    Superseded,
+    Refuted,
+}
+
+impl ClaimDisposition {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "superseded" => Some(Self::Superseded),
+            "refuted" => Some(Self::Refuted),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Superseded => "superseded",
+            Self::Refuted => "refuted",
+        }
+    }
+    pub fn wire_code(&self) -> u8 {
+        match self {
+            Self::Superseded => 0,
+            Self::Refuted => 1,
+        }
+    }
+    pub fn from_wire_code(c: u8) -> Option<Self> {
+        match c {
+            0 => Some(Self::Superseded),
+            1 => Some(Self::Refuted),
+            _ => None,
+        }
+    }
+    pub fn sig_short(&self) -> &'static str {
+        match self {
+            Self::Superseded => "s",
+            Self::Refuted => "r",
+        }
+    }
+    pub fn from_sig_short(s: &str) -> Option<Self> {
+        match s {
+            "s" | "superseded" => Some(Self::Superseded),
+            "r" | "refuted" => Some(Self::Refuted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupersededClaimItem {
+    pub key: String,
+    pub value: Scalar,
+    pub disposition: ClaimDisposition,
+    pub reason: String,
+    pub replaced_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PeerDecisionStatus {
+    Accepted,
+    Rejected,
+}
+
+impl PeerDecisionStatus {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "accepted" => Some(Self::Accepted),
+            "rejected" => Some(Self::Rejected),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Rejected => "rejected",
+        }
+    }
+    pub fn wire_code(&self) -> u8 {
+        match self {
+            Self::Accepted => 0,
+            Self::Rejected => 1,
+        }
+    }
+    pub fn from_wire_code(c: u8) -> Option<Self> {
+        match c {
+            0 => Some(Self::Accepted),
+            1 => Some(Self::Rejected),
+            _ => None,
+        }
+    }
+    pub fn sig_short(&self) -> &'static str {
+        match self {
+            Self::Accepted => "ac",
+            Self::Rejected => "rj",
+        }
+    }
+    pub fn from_sig_short(s: &str) -> Option<Self> {
+        match s {
+            "ac" | "accepted" => Some(Self::Accepted),
+            "rj" | "rejected" => Some(Self::Rejected),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerDecisionItem {
+    pub id: String,
+    pub summary: String,
+    pub status: PeerDecisionStatus,
+    pub rationale: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerBlockerItem {
+    pub id: String,
+    pub summary: String,
+    pub resolved: bool,
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileCheckStatus {
+    Pass,
+    Fail,
+    Pending,
+    Verified,
+}
+
+impl FileCheckStatus {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "pass" => Some(Self::Pass),
+            "fail" => Some(Self::Fail),
+            "pending" => Some(Self::Pending),
+            "verified" => Some(Self::Verified),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Pending => "pending",
+            Self::Verified => "verified",
+        }
+    }
+    pub fn wire_code(&self) -> u8 {
+        match self {
+            Self::Pass => 0,
+            Self::Fail => 1,
+            Self::Pending => 2,
+            Self::Verified => 3,
+        }
+    }
+    pub fn from_wire_code(c: u8) -> Option<Self> {
+        match c {
+            0 => Some(Self::Pass),
+            1 => Some(Self::Fail),
+            2 => Some(Self::Pending),
+            3 => Some(Self::Verified),
+            _ => None,
+        }
+    }
+    pub fn sig_short(&self) -> &'static str {
+        match self {
+            Self::Pass => "p",
+            Self::Fail => "f",
+            Self::Pending => "w",
+            Self::Verified => "v",
+        }
+    }
+    pub fn from_sig_short(s: &str) -> Option<Self> {
+        match s {
+            "p" | "pass" => Some(Self::Pass),
+            "f" | "fail" => Some(Self::Fail),
+            "w" | "pending" => Some(Self::Pending),
+            "v" | "verified" => Some(Self::Verified),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedFileItem {
+    pub path: String,
+    pub sha256_prefix: Option<String>,
+    pub check_status: Option<FileCheckStatus>,
+}
+
+/// Validated `peer-handoff/v1` live peer-bus / subagent handoff packet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerHandoffDoc {
+    pub id: String,
+    /// Non-semantic authoring metadata (stripped by `normalize()`).
+    pub comment: Option<String>,
+    pub from_session: String,
+    pub to_session: String,
+    pub status: PeerHandoffStatus,
+    pub active_facts: Vec<ActiveFactItem>,
+    pub superseded_claims: Vec<SupersededClaimItem>,
+    pub decisions: Vec<PeerDecisionItem>,
+    pub open_blockers: Vec<PeerBlockerItem>,
+    pub verified_files: Vec<VerifiedFileItem>,
+    pub next_actions: Vec<String>,
+}
+
+// ---------- `tool-policy/v1` AST ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OnViolation {
+    Deny,
+    Alert,
+    Halt,
+}
+
+impl OnViolation {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "deny" => Some(Self::Deny),
+            "alert" => Some(Self::Alert),
+            "halt" => Some(Self::Halt),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Deny => "deny",
+            Self::Alert => "alert",
+            Self::Halt => "halt",
+        }
+    }
+    pub fn wire_code(&self) -> u8 {
+        match self {
+            Self::Deny => 0,
+            Self::Alert => 1,
+            Self::Halt => 2,
+        }
+    }
+    pub fn from_wire_code(c: u8) -> Option<Self> {
+        match c {
+            0 => Some(Self::Deny),
+            1 => Some(Self::Alert),
+            2 => Some(Self::Halt),
+            _ => None,
+        }
+    }
+    pub fn sig_short(&self) -> &'static str {
+        match self {
+            Self::Deny => "dn",
+            Self::Alert => "al",
+            Self::Halt => "ht",
+        }
+    }
+    pub fn from_sig_short(s: &str) -> Option<Self> {
+        match s {
+            "dn" | "deny" => Some(Self::Deny),
+            "al" | "alert" => Some(Self::Alert),
+            "ht" | "halt" => Some(Self::Halt),
+            _ => None,
+        }
+    }
+}
+
+/// Validated `tool-policy/v1` bounded agent tool execution policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolPolicyDoc {
+    pub id: String,
+    /// Non-semantic authoring metadata (stripped by `normalize()`).
+    pub description: Option<String>,
+    /// Non-semantic authoring metadata (stripped by `normalize()`).
+    pub comment: Option<String>,
+    pub subject: String,
+    pub allow_hosts: Vec<String>,
+    pub allow_paths: Vec<String>,
+    pub allow_commands: Vec<String>,
+    pub max_steps: u32,
+    pub max_tokens: u32,
+    pub rate_per_min: u32,
+    pub audit_filters: Vec<LeafPredicate>,
+    pub on_violation: OnViolation,
+}
+
+impl ToolPolicyDoc {
+    /// Evaluate whether any bounded audit filter predicate matches a JSON tool event context.
+    pub fn matches_audit(&self, context: &Value) -> bool {
+        self.audit_filters.iter().any(|p| p.eval(context))
+    }
+}
+
 /// Unified typed AST for supported `sig-dsl-kit` schemas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Document {
     WakeGate(WakeGateDoc),
     Handoff(HandoffDoc),
+    PeerHandoff(PeerHandoffDoc),
+    ToolPolicy(ToolPolicyDoc),
 }
 
 impl Document {
@@ -961,6 +1334,8 @@ impl Document {
         match self {
             Document::WakeGate(_) => SchemaKind::WakeGateV1,
             Document::Handoff(_) => SchemaKind::HandoffV1,
+            Document::PeerHandoff(_) => SchemaKind::PeerHandoffV1,
+            Document::ToolPolicy(_) => SchemaKind::ToolPolicyV1,
         }
     }
 

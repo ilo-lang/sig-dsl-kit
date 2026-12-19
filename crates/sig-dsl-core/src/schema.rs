@@ -1,18 +1,27 @@
 use crate::error::{join_pointer, schema_codes, Diagnostic, Stage};
-use crate::model::{SchemaKind, SCHEMA_HANDOFF_V1, SCHEMA_WAKE_GATE_V1};
+use crate::model::{
+    SchemaKind, SCHEMA_HANDOFF_V1, SCHEMA_PEER_HANDOFF_V1, SCHEMA_TOOL_POLICY_V1,
+    SCHEMA_WAKE_GATE_V1,
+};
 use serde_json::{Map, Value};
 
 pub const WAKE_GATE_SCHEMA_JSON: &str = include_str!("../../../schemas/wake-gate.v1.schema.json");
 pub const HANDOFF_SCHEMA_JSON: &str = include_str!("../../../schemas/handoff.v1.schema.json");
+pub const PEER_HANDOFF_SCHEMA_JSON: &str =
+    include_str!("../../../schemas/peer-handoff.v1.schema.json");
+pub const TOOL_POLICY_SCHEMA_JSON: &str =
+    include_str!("../../../schemas/tool-policy.v1.schema.json");
 
 pub fn schema_json_for(kind: SchemaKind) -> &'static str {
     match kind {
         SchemaKind::WakeGateV1 => WAKE_GATE_SCHEMA_JSON,
         SchemaKind::HandoffV1 => HANDOFF_SCHEMA_JSON,
+        SchemaKind::PeerHandoffV1 => PEER_HANDOFF_SCHEMA_JSON,
+        SchemaKind::ToolPolicyV1 => TOOL_POLICY_SCHEMA_JSON,
     }
 }
 
-/// Stage 2: Strict schema validation against `wake-gate/v1` or `handoff/v1`.
+/// Stage 2: Strict schema validation against registered `sig-dsl-kit` schemas.
 pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
     let Some(obj) = root.as_object() else {
         return Err(vec![Diagnostic::new(
@@ -20,7 +29,7 @@ pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
             schema_codes::ROOT_NOT_OBJECT,
             "/",
             "Top-level JSON value must be an object",
-            "Wrap the document in a JSON object `{ \"schema\": \"wake-gate/v1\" | \"handoff/v1\", ... }`.",
+            "Wrap the document in a JSON object `{ \"schema\": \"wake-gate/v1\" | \"handoff/v1\" | \"peer-handoff/v1\" | \"tool-policy/v1\", ... }`.",
         )]);
     };
 
@@ -30,7 +39,7 @@ pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
             schema_codes::UNKNOWN_OR_MISSING_SCHEMA,
             "/schema",
             "Missing required `schema` discriminator property",
-            "Set `\"schema\": \"wake-gate/v1\"` or `\"schema\": \"handoff/v1\"`.",
+            "Set `\"schema\"` to `\"wake-gate/v1\"`, `\"handoff/v1\"`, `\"peer-handoff/v1\"`, or `\"tool-policy/v1\"`.",
         )]);
     };
 
@@ -40,7 +49,7 @@ pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
             schema_codes::TYPE_MISMATCH,
             "/schema",
             "`schema` must be a string",
-            "Set `\"schema\": \"wake-gate/v1\"` or `\"schema\": \"handoff/v1\"`.",
+            "Set `\"schema\"` to `\"wake-gate/v1\"`, `\"handoff/v1\"`, `\"peer-handoff/v1\"`, or `\"tool-policy/v1\"`.",
         )]);
     };
 
@@ -51,7 +60,7 @@ pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
             "/schema",
             format!("Unsupported schema `{schema_str}`"),
             format!(
-                "Use one of the registered schemas: `{SCHEMA_WAKE_GATE_V1}` or `{SCHEMA_HANDOFF_V1}`."
+                "Use one of the registered schemas: `{SCHEMA_WAKE_GATE_V1}`, `{SCHEMA_HANDOFF_V1}`, `{SCHEMA_PEER_HANDOFF_V1}`, or `{SCHEMA_TOOL_POLICY_V1}`."
             ),
         )]);
     };
@@ -60,6 +69,8 @@ pub fn validate_schema(root: &Value) -> Result<SchemaKind, Vec<Diagnostic>> {
     match kind {
         SchemaKind::WakeGateV1 => validate_wake_gate(obj, &mut diags),
         SchemaKind::HandoffV1 => validate_handoff(obj, &mut diags),
+        SchemaKind::PeerHandoffV1 => validate_peer_handoff(obj, &mut diags),
+        SchemaKind::ToolPolicyV1 => validate_tool_policy(obj, &mut diags),
     }
 
     if diags.is_empty() {
@@ -262,6 +273,19 @@ fn is_hex_digest(s: &str) -> bool {
         && bytes
             .iter()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_policy_subject(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes[1..].iter().all(|b| {
+            b.is_ascii_lowercase()
+                || b.is_ascii_digit()
+                || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+        })
 }
 
 fn check_scalar(v: &Value, path: &str, diags: &mut Vec<Diagnostic>) {
@@ -1059,5 +1083,609 @@ fn validate_handoff(obj: &Map<String, Value>, diags: &mut Vec<Diagnostic>) {
                 "Provide an array (possibly empty) of verification check objects.",
             ));
         }
+    }
+}
+
+fn validate_peer_handoff(obj: &Map<String, Value>, diags: &mut Vec<Diagnostic>) {
+    check_allowed_and_required(
+        obj,
+        "",
+        &[
+            "schema",
+            "id",
+            "from_session",
+            "to_session",
+            "status",
+            "active_facts",
+            "superseded_claims",
+            "decisions",
+            "open_blockers",
+            "verified_files",
+            "next_actions",
+        ],
+        &[
+            "schema",
+            "id",
+            "comment",
+            "from_session",
+            "to_session",
+            "status",
+            "active_facts",
+            "superseded_claims",
+            "decisions",
+            "open_blockers",
+            "verified_files",
+            "next_actions",
+        ],
+        diags,
+    );
+
+    if let Some(id) = obj.get("id") {
+        if let Some(s) = check_string(id, "/id", 2, 64, diags) {
+            if !is_lower_id(s, 2, 64) {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::STRING_CONSTRAINT,
+                    "/id",
+                    format!("Peer handoff id `{s}` does not match `^[a-z][a-z0-9_-]{{1,63}}$`"),
+                    "Use a lowercase identifier starting with a-z containing only a-z, 0-9, `_`, or `-`.",
+                ));
+            }
+        }
+    }
+    if let Some(comment) = obj.get("comment") {
+        check_string(comment, "/comment", 1, 256, diags);
+    }
+    if let Some(from) = obj.get("from_session") {
+        check_string(from, "/from_session", 1, 64, diags);
+    }
+    if let Some(to) = obj.get("to_session") {
+        check_string(to, "/to_session", 1, 64, diags);
+    }
+    if let Some(status) = obj.get("status") {
+        check_enum(
+            status,
+            "/status",
+            &["in_progress", "blocked", "done", "handoff"],
+            diags,
+        );
+    }
+
+    if let Some(af) = obj.get("active_facts") {
+        if let Some(arr) = af.as_array() {
+            if arr.is_empty() || arr.len() > 32 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/active_facts",
+                    format!("`active_facts` length {} must be between 1 and 32", arr.len()),
+                    "Provide between 1 and 32 authoritative active fact objects.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/active_facts", &idx.to_string());
+                let Some(f_obj) = item.as_object() else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `active_facts` entry must be an object",
+                        "Provide `{ \"key\": \"...\", \"value\": <scalar>, \"source\": \"...\" }`.",
+                    ));
+                    continue;
+                };
+                check_allowed_and_required(
+                    f_obj,
+                    &p,
+                    &["key", "value", "source"],
+                    &["key", "value", "source"],
+                    diags,
+                );
+                if let Some(key) = f_obj.get("key") {
+                    let kp = join_pointer(&p, "key");
+                    if let Some(s) = check_string(key, &kp, 1, 64, diags) {
+                        if !is_fact_key(s) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                kp,
+                                format!("Fact key `{s}` does not match `^[a-z][a-z0-9_.-]{{0,63}}$`"),
+                                "Use a lowercase fact key starting with a-z (letters, digits, `_`, `.`, `-`).",
+                            ));
+                        }
+                    }
+                }
+                if let Some(val) = f_obj.get("value") {
+                    check_scalar(val, &join_pointer(&p, "value"), diags);
+                }
+                if let Some(src) = f_obj.get("source") {
+                    check_string(src, &join_pointer(&p, "source"), 1, 128, diags);
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/active_facts",
+                "`active_facts` must be an array",
+                "Provide an array of 1..32 active fact objects.",
+            ));
+        }
+    }
+
+    if let Some(sc) = obj.get("superseded_claims") {
+        if let Some(arr) = sc.as_array() {
+            if arr.len() > 32 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/superseded_claims",
+                    format!("`superseded_claims` length {} exceeds maximum of 32", arr.len()),
+                    "Limit `superseded_claims` to at most 32 entries.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/superseded_claims", &idx.to_string());
+                let Some(c_obj) = item.as_object() else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `superseded_claims` entry must be an object",
+                        "Provide `{ \"key\", \"value\", \"disposition\", \"reason\" }`.",
+                    ));
+                    continue;
+                };
+                check_allowed_and_required(
+                    c_obj,
+                    &p,
+                    &["key", "value", "disposition", "reason"],
+                    &["key", "value", "disposition", "reason", "replaced_by"],
+                    diags,
+                );
+                if let Some(key) = c_obj.get("key") {
+                    let kp = join_pointer(&p, "key");
+                    if let Some(s) = check_string(key, &kp, 1, 64, diags) {
+                        if !is_fact_key(s) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                kp,
+                                format!("Claim key `{s}` does not match `^[a-z][a-z0-9_.-]{{0,63}}$`"),
+                                "Use a lowercase claim key starting with a-z.",
+                            ));
+                        }
+                    }
+                }
+                if let Some(val) = c_obj.get("value") {
+                    check_scalar(val, &join_pointer(&p, "value"), diags);
+                }
+                if let Some(disp) = c_obj.get("disposition") {
+                    check_enum(
+                        disp,
+                        &join_pointer(&p, "disposition"),
+                        &["superseded", "refuted"],
+                        diags,
+                    );
+                }
+                if let Some(reason) = c_obj.get("reason") {
+                    check_string(reason, &join_pointer(&p, "reason"), 1, 200, diags);
+                }
+                if let Some(rep) = c_obj.get("replaced_by") {
+                    let rp = join_pointer(&p, "replaced_by");
+                    if let Some(s) = check_string(rep, &rp, 1, 64, diags) {
+                        if !is_fact_key(s) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                rp,
+                                format!("`replaced_by` key `{s}` does not match `^[a-z][a-z0-9_.-]{{0,63}}$`"),
+                                "Reference a valid lowercase fact key in `active_facts`.",
+                            ));
+                        }
+                    }
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/superseded_claims",
+                "`superseded_claims` must be an array",
+                "Provide an array (possibly empty) of superseded or refuted claim objects.",
+            ));
+        }
+    }
+
+    if let Some(decisions) = obj.get("decisions") {
+        if let Some(arr) = decisions.as_array() {
+            if arr.len() > 16 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/decisions",
+                    format!("`decisions` length {} exceeds maximum of 16", arr.len()),
+                    "Limit `decisions` to at most 16 entries.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/decisions", &idx.to_string());
+                let Some(d_obj) = item.as_object() else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `decisions` entry must be an object",
+                        "Provide `{ \"id\", \"summary\", \"status\", \"rationale\" }`.",
+                    ));
+                    continue;
+                };
+                check_allowed_and_required(
+                    d_obj,
+                    &p,
+                    &["id", "summary", "status", "rationale"],
+                    &["id", "summary", "status", "rationale"],
+                    diags,
+                );
+                if let Some(did) = d_obj.get("id") {
+                    let dp = join_pointer(&p, "id");
+                    if let Some(s) = check_string(did, &dp, 1, 32, diags) {
+                        if !is_lower_id(s, 1, 32) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                dp,
+                                format!("Decision id `{s}` must match `^[a-z][a-z0-9_-]{{0,31}}$`"),
+                                "Use a lowercase decision id such as `d1` or `keep-crc`.",
+                            ));
+                        }
+                    }
+                }
+                if let Some(summary) = d_obj.get("summary") {
+                    check_string(summary, &join_pointer(&p, "summary"), 1, 200, diags);
+                }
+                if let Some(status) = d_obj.get("status") {
+                    check_enum(
+                        status,
+                        &join_pointer(&p, "status"),
+                        &["accepted", "rejected"],
+                        diags,
+                    );
+                }
+                if let Some(rat) = d_obj.get("rationale") {
+                    check_string(rat, &join_pointer(&p, "rationale"), 1, 200, diags);
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/decisions",
+                "`decisions` must be an array",
+                "Provide an array (possibly empty) of decision objects.",
+            ));
+        }
+    }
+
+    if let Some(blockers) = obj.get("open_blockers") {
+        if let Some(arr) = blockers.as_array() {
+            if arr.len() > 16 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/open_blockers",
+                    format!("`open_blockers` length {} exceeds maximum of 16", arr.len()),
+                    "Limit `open_blockers` to at most 16 entries.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/open_blockers", &idx.to_string());
+                let Some(b_obj) = item.as_object() else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `open_blockers` entry must be an object",
+                        "Provide `{ \"id\", \"summary\", \"resolved\" }`.",
+                    ));
+                    continue;
+                };
+                check_allowed_and_required(
+                    b_obj,
+                    &p,
+                    &["id", "summary", "resolved"],
+                    &["id", "summary", "resolved", "owner"],
+                    diags,
+                );
+                if let Some(bid) = b_obj.get("id") {
+                    let bp = join_pointer(&p, "id");
+                    if let Some(s) = check_string(bid, &bp, 1, 32, diags) {
+                        if !is_lower_id(s, 1, 32) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                bp,
+                                format!("Blocker id `{s}` must match `^[a-z][a-z0-9_-]{{0,31}}$`"),
+                                "Use a lowercase blocker id such as `b1` or `tls-cert`.",
+                            ));
+                        }
+                    }
+                }
+                if let Some(summary) = b_obj.get("summary") {
+                    check_string(summary, &join_pointer(&p, "summary"), 1, 200, diags);
+                }
+                if let Some(res) = b_obj.get("resolved") {
+                    if !res.is_boolean() {
+                        diags.push(Diagnostic::new(
+                            Stage::Schema,
+                            schema_codes::TYPE_MISMATCH,
+                            join_pointer(&p, "resolved"),
+                            "`resolved` must be a boolean",
+                            "Set `resolved` to `true` (resolved) or `false` (still open).",
+                        ));
+                    }
+                }
+                if let Some(owner) = b_obj.get("owner") {
+                    check_string(owner, &join_pointer(&p, "owner"), 1, 64, diags);
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/open_blockers",
+                "`open_blockers` must be an array",
+                "Provide an array (possibly empty) of blocker objects.",
+            ));
+        }
+    }
+
+    if let Some(files) = obj.get("verified_files") {
+        if let Some(arr) = files.as_array() {
+            if arr.len() > 32 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/verified_files",
+                    format!("`verified_files` length {} exceeds maximum of 32", arr.len()),
+                    "Limit `verified_files` to at most 32 entries.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/verified_files", &idx.to_string());
+                let Some(f_obj) = item.as_object() else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `verified_files` entry must be an object",
+                        "Provide `{ \"path\": \"relative/file\", \"sha256_prefix\"?: \"...\", \"check_status\"?: \"pass\" }`.",
+                    ));
+                    continue;
+                };
+                check_allowed_and_required(
+                    f_obj,
+                    &p,
+                    &["path"],
+                    &["path", "sha256_prefix", "check_status"],
+                    diags,
+                );
+                if let Some(fp) = f_obj.get("path") {
+                    check_string(fp, &join_pointer(&p, "path"), 1, 200, diags);
+                }
+                if let Some(sha) = f_obj.get("sha256_prefix") {
+                    let sp = join_pointer(&p, "sha256_prefix");
+                    if let Some(s) = check_string(sha, &sp, 8, 64, diags) {
+                        if !is_hex_digest(s) {
+                            diags.push(Diagnostic::new(
+                                Stage::Schema,
+                                schema_codes::STRING_CONSTRAINT,
+                                sp,
+                                format!("`sha256_prefix` `{s}` must be 8..64 lowercase hexadecimal characters"),
+                                "Provide a lowercase hex SHA-256 digest or 8+ character prefix.",
+                            ));
+                        }
+                    }
+                }
+                if let Some(cs) = f_obj.get("check_status") {
+                    check_enum(
+                        cs,
+                        &join_pointer(&p, "check_status"),
+                        &["pass", "fail", "pending", "verified"],
+                        diags,
+                    );
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/verified_files",
+                "`verified_files` must be an array",
+                "Provide an array (possibly empty) of verified file objects.",
+            ));
+        }
+    }
+
+    if let Some(actions) = obj.get("next_actions") {
+        if let Some(arr) = actions.as_array() {
+            if arr.len() > 12 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/next_actions",
+                    format!("`next_actions` length {} exceeds maximum of 12", arr.len()),
+                    "Limit `next_actions` to at most 12 entries.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                check_string(item, &join_pointer("/next_actions", &idx.to_string()), 1, 200, diags);
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/next_actions",
+                "`next_actions` must be an array of strings",
+                "Provide an array of ordered next-step strings.",
+            ));
+        }
+    }
+}
+
+fn validate_tool_policy(obj: &Map<String, Value>, diags: &mut Vec<Diagnostic>) {
+    check_allowed_and_required(
+        obj,
+        "",
+        &[
+            "schema",
+            "id",
+            "subject",
+            "allow_hosts",
+            "allow_paths",
+            "allow_commands",
+            "max_steps",
+            "max_tokens",
+            "rate_per_min",
+            "audit_filters",
+            "on_violation",
+        ],
+        &[
+            "schema",
+            "id",
+            "description",
+            "comment",
+            "subject",
+            "allow_hosts",
+            "allow_paths",
+            "allow_commands",
+            "max_steps",
+            "max_tokens",
+            "rate_per_min",
+            "audit_filters",
+            "on_violation",
+        ],
+        diags,
+    );
+
+    if let Some(id) = obj.get("id") {
+        if let Some(s) = check_string(id, "/id", 2, 64, diags) {
+            if !is_lower_id(s, 2, 64) {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::STRING_CONSTRAINT,
+                    "/id",
+                    format!("Policy id `{s}` does not match `^[a-z][a-z0-9_-]{{1,63}}$`"),
+                    "Use a lowercase identifier starting with a-z containing only a-z, 0-9, `_`, or `-`.",
+                ));
+            }
+        }
+    }
+    if let Some(desc) = obj.get("description") {
+        check_string(desc, "/description", 1, 256, diags);
+    }
+    if let Some(comment) = obj.get("comment") {
+        check_string(comment, "/comment", 1, 256, diags);
+    }
+    if let Some(subj) = obj.get("subject") {
+        if let Some(s) = check_string(subj, "/subject", 1, 64, diags) {
+            if !is_policy_subject(s) {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::STRING_CONSTRAINT,
+                    "/subject",
+                    format!("Subject `{s}` does not match `^[a-z0-9][a-z0-9._:@/-]{{0,63}}$`"),
+                    "Use a lowercase principal identifier such as `agent:ci-runner` or `role:verifier`.",
+                ));
+            }
+        }
+    }
+
+    for (field, max_item_len) in [
+        ("allow_hosts", 128usize),
+        ("allow_paths", 200usize),
+        ("allow_commands", 64usize),
+    ] {
+        let ptr = join_pointer("", field);
+        if let Some(v) = obj.get(field) {
+            if let Some(arr) = v.as_array() {
+                if arr.len() > 32 {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::ARRAY_LENGTH,
+                        &ptr,
+                        format!("`{field}` length {} exceeds maximum of 32", arr.len()),
+                        format!("Limit `{field}` to at most 32 entries."),
+                    ));
+                }
+                for (idx, item) in arr.iter().enumerate() {
+                    check_string(
+                        item,
+                        &join_pointer(&ptr, &idx.to_string()),
+                        1,
+                        max_item_len,
+                        diags,
+                    );
+                }
+            } else {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::TYPE_MISMATCH,
+                    &ptr,
+                    format!("`{field}` must be an array of strings"),
+                    format!("Provide an array (possibly empty) of strings for `{field}`."),
+                ));
+            }
+        }
+    }
+
+    if let Some(v) = obj.get("max_steps") {
+        check_int_range(v, "/max_steps", 1, 10000, diags);
+    }
+    if let Some(v) = obj.get("max_tokens") {
+        check_int_range(v, "/max_tokens", 1, 1_000_000, diags);
+    }
+    if let Some(v) = obj.get("rate_per_min") {
+        check_int_range(v, "/rate_per_min", 1, 1000, diags);
+    }
+
+    if let Some(af) = obj.get("audit_filters") {
+        if let Some(arr) = af.as_array() {
+            if arr.len() > 16 {
+                diags.push(Diagnostic::new(
+                    Stage::Schema,
+                    schema_codes::ARRAY_LENGTH,
+                    "/audit_filters",
+                    format!("`audit_filters` length {} exceeds maximum of 16", arr.len()),
+                    "Limit `audit_filters` to at most 16 predicates.",
+                ));
+            }
+            for (idx, item) in arr.iter().enumerate() {
+                let p = join_pointer("/audit_filters", &idx.to_string());
+                if let Some(item_obj) = item.as_object() {
+                    validate_leaf_predicate(item_obj, &p, false, diags);
+                } else {
+                    diags.push(Diagnostic::new(
+                        Stage::Schema,
+                        schema_codes::TYPE_MISMATCH,
+                        p,
+                        "Each `audit_filters` entry must be a predicate object",
+                        "Provide `{ \"read\": \"...\", \"op\": \"...\", \"value\"?: ... }`.",
+                    ));
+                }
+            }
+        } else {
+            diags.push(Diagnostic::new(
+                Stage::Schema,
+                schema_codes::TYPE_MISMATCH,
+                "/audit_filters",
+                "`audit_filters` must be an array of predicates",
+                "Provide an array (possibly empty) of bounded predicate objects.",
+            ));
+        }
+    }
+
+    if let Some(ov) = obj.get("on_violation") {
+        check_enum(ov, "/on_violation", &["deny", "alert", "halt"], diags);
     }
 }

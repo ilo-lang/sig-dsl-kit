@@ -135,6 +135,10 @@ pub mod semantic_codes {
     pub const DUPLICATE_FILE_PATH: &str = "DSL-M018";
     pub const DUPLICATE_CHECK_NAME: &str = "DSL-M019";
     pub const DONE_WITH_FAILED_CHECK: &str = "DSL-M020";
+    pub const UNSAFE_HOST_POLICY: &str = "DSL-M021";
+    pub const UNSAFE_COMMAND_POLICY: &str = "DSL-M022";
+    pub const MISSING_FILE_VERIFICATION: &str = "DSL-M023";
+    pub const INVALID_PEER_HANDOFF_STATE: &str = "DSL-M024";
 }
 
 /// Format a JSON Pointer segment (RFC 6901).

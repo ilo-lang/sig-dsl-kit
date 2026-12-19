@@ -1,6 +1,6 @@
 use crate::compile_json;
 use crate::model::SchemaKind;
-use crate::normalize::{content_digest, NORMALIZED_FORMAT_TAG};
+use crate::normalize::{content_digest, to_canonical_json, NORMALIZED_FORMAT_TAG};
 use crate::read::{MAX_READ_INDEX, MAX_READ_STEPS};
 use crate::schema::schema_json_for;
 use crate::wire::{decode_wire, encode_wire, WIRE_VERSION};
@@ -445,6 +445,104 @@ pub fn verify_receipt(
                 actual: decoded_digest,
             });
         }
+    }
+
+    Ok(())
+}
+
+/// Fail-closed verification of a `Receipt` directly against binary `SDSL` wire bytes and external key.
+pub fn verify_receipt_wire(
+    receipt: &Receipt,
+    wire_bytes: &[u8],
+    key: &[u8],
+) -> Result<(), ReceiptError> {
+    if key.len() < MIN_KEY_BYTES {
+        return Err(ReceiptError::WeakKey(key.len()));
+    }
+    if receipt.receipt_version != RECEIPT_VERSION {
+        return Err(ReceiptError::UnsupportedReceiptVersion(
+            receipt.receipt_version.clone(),
+        ));
+    }
+
+    // 1. Verify HMAC first (constant-time) before trusting any receipt fields.
+    let provided_mac =
+        hex::decode(&receipt.hmac_sha256).map_err(|_| ReceiptError::InvalidHmacHex)?;
+    let payload = canonical_hmac_payload(
+        &receipt.receipt_version,
+        receipt.schema_version,
+        &receipt.schema_id,
+        &receipt.content_digest,
+        &receipt.wire_sha256,
+        &receipt.policy_digest,
+        &receipt.timestamp_utc,
+    );
+    let expected_mac = compute_hmac_bytes(key, &payload);
+    if provided_mac.len() != expected_mac.len() || !bool::from(provided_mac.ct_eq(&expected_mac)) {
+        return Err(ReceiptError::HmacMismatch);
+    }
+
+    // 2. Verify raw wire SHA-256 before decoding.
+    let actual_wire_hash = sha256_hex(wire_bytes);
+    if receipt.wire_sha256 != actual_wire_hash {
+        return Err(ReceiptError::WireDigestMismatch {
+            expected: receipt.wire_sha256.clone(),
+            actual: actual_wire_hash,
+        });
+    }
+
+    // 3. Decode wire frame fail-closed (magic, version, flags, CRC-32, encoding_id, read paths).
+    let decoded = decode_wire(wire_bytes).map_err(|e| ReceiptError::InvalidWire(e.to_string()))?;
+
+    // 4. Re-validate decoded canonical JSON through full 3-stage compiler pipeline.
+    let canon_json = serde_json::to_string(&to_canonical_json(&decoded))
+        .map_err(|e| ReceiptError::InvalidSource(e.to_string()))?;
+    let doc = compile_json(&canon_json).map_err(|outcome| {
+        ReceiptError::InvalidSource(
+            outcome
+                .diagnostics
+                .first()
+                .map(|d| format!("[{}] {}", d.code, d.message))
+                .unwrap_or_else(|| "validation failed".into()),
+        )
+    })?;
+
+    let kind = doc.schema_kind();
+    if receipt.schema_id != kind.as_str() {
+        return Err(ReceiptError::SchemaMismatch {
+            expected: receipt.schema_id.clone(),
+            actual: kind.as_str().to_string(),
+        });
+    }
+    if receipt.schema_version != kind.schema_version() {
+        return Err(ReceiptError::SchemaVersionMismatch {
+            expected: receipt.schema_version,
+            actual: kind.schema_version(),
+        });
+    }
+
+    let actual_digest = content_digest(&doc);
+    if receipt.content_digest != actual_digest {
+        return Err(ReceiptError::ContentDigestMismatch {
+            expected: receipt.content_digest.clone(),
+            actual: actual_digest,
+        });
+    }
+
+    let actual_policy = policy_digest(kind);
+    if receipt.policy_digest != actual_policy {
+        return Err(ReceiptError::PolicyDigestMismatch {
+            expected: receipt.policy_digest.clone(),
+            actual: actual_policy,
+        });
+    }
+
+    let reencoded_hash = sha256_hex(&encode_wire(&doc));
+    if receipt.wire_sha256 != reencoded_hash {
+        return Err(ReceiptError::WireDigestMismatch {
+            expected: receipt.wire_sha256.clone(),
+            actual: reencoded_hash,
+        });
     }
 
     Ok(())

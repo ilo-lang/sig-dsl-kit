@@ -41,7 +41,7 @@ pub fn parse_strict_json(input: &str) -> Result<Value, Diagnostic> {
             parse_codes::EMPTY_INPUT,
             "/",
             "Input is empty or contains only whitespace",
-            "Provide a complete JSON object matching `wake-gate/v1` or `handoff/v1`.",
+            "Provide a complete JSON object matching `wake-gate/v1`, `handoff/v1`, `peer-handoff/v1`, or `tool-policy/v1`.",
         ));
     }
 

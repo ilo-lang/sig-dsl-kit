@@ -1,3 +1,5 @@
+mod mcp;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 use sig_dsl_core::human::{render_human, render_human_from_wire};
@@ -46,6 +48,8 @@ enum RenderInput {
 enum SchemaTarget {
     WakeGate,
     Handoff,
+    PeerHandoff,
+    ToolPolicy,
 }
 
 #[derive(Subcommand)]
@@ -122,6 +126,8 @@ enum Commands {
         #[arg(long)]
         prose: Option<PathBuf>,
     },
+    /// Run a deterministic line-delimited JSON-RPC 2.0 MCP server over stdio
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -455,6 +461,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let kind = match target {
                 SchemaTarget::WakeGate => SchemaKind::WakeGateV1,
                 SchemaTarget::Handoff => SchemaKind::HandoffV1,
+                SchemaTarget::PeerHandoff => SchemaKind::PeerHandoffV1,
+                SchemaTarget::ToolPolicy => SchemaKind::ToolPolicyV1,
             };
             print!("{}", schema_json_for(kind));
             Ok(ExitCode::SUCCESS)
@@ -514,6 +522,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
 
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Mcp => {
+            let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+            mcp::run_mcp_stdio(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
     }

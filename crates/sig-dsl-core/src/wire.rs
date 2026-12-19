@@ -1,8 +1,11 @@
 use crate::model::{
-    BlockerItem, CheckItem, CheckOutcomeKind, DecisionItem, DecisionStatus, Document, EmitAction,
-    EmitSpec, EventSource, ExtractItem, FactItem, FactStatus, FileAction, FileItem, HandoffDoc,
-    HandoffStatus, LeafPredicate, PredicateOp, PredicateValue, Scalar, SchemaKind, Severity,
-    TaskSpec, WakeGateDoc, WhenClause, SCHEMA_HANDOFF_V1, SCHEMA_WAKE_GATE_V1,
+    ActiveFactItem, BlockerItem, CheckItem, CheckOutcomeKind, ClaimDisposition, DecisionItem,
+    DecisionStatus, Document, EmitAction, EmitSpec, EventSource, ExtractItem, FactItem, FactStatus,
+    FileAction, FileCheckStatus, FileItem, HandoffDoc, HandoffStatus, LeafPredicate, OnViolation,
+    PeerBlockerItem, PeerDecisionItem, PeerDecisionStatus, PeerHandoffDoc, PeerHandoffStatus,
+    PredicateOp, PredicateValue, Scalar, SchemaKind, Severity, SupersededClaimItem, TaskSpec,
+    ToolPolicyDoc, VerifiedFileItem, WakeGateDoc, WhenClause, SCHEMA_HANDOFF_V1,
+    SCHEMA_PEER_HANDOFF_V1, SCHEMA_TOOL_POLICY_V1, SCHEMA_WAKE_GATE_V1,
 };
 use crate::normalize::normalize_document;
 use crate::read::{parse_read, ReadPath, ReadRoot, ReadStep, MAX_READ_INDEX, MAX_READ_STEPS};
@@ -73,6 +76,10 @@ pub fn schema_kind_from_encoding_id(id: u64) -> Option<SchemaKind> {
         Some(SchemaKind::WakeGateV1)
     } else if id == encoding_id(SCHEMA_HANDOFF_V1) {
         Some(SchemaKind::HandoffV1)
+    } else if id == encoding_id(SCHEMA_PEER_HANDOFF_V1) {
+        Some(SchemaKind::PeerHandoffV1)
+    } else if id == encoding_id(SCHEMA_TOOL_POLICY_V1) {
+        Some(SchemaKind::ToolPolicyV1)
     } else {
         None
     }
@@ -267,6 +274,61 @@ fn collect_doc_strings(doc: &Document) -> (Vec<String>, HashMap<String, usize>) 
                 if let Some(ref d) = c.detail {
                     pool.visit(d);
                 }
+            }
+        }
+        Document::PeerHandoff(p) => {
+            pool.visit(&p.id);
+            pool.visit(&p.from_session);
+            pool.visit(&p.to_session);
+            for f in &p.active_facts {
+                pool.visit(&f.key);
+                collect_scalar_strings(&f.value, &mut pool);
+                pool.visit(&f.source);
+            }
+            for c in &p.superseded_claims {
+                pool.visit(&c.key);
+                collect_scalar_strings(&c.value, &mut pool);
+                pool.visit(&c.reason);
+                if let Some(ref rep) = c.replaced_by {
+                    pool.visit(rep);
+                }
+            }
+            for d in &p.decisions {
+                pool.visit(&d.id);
+                pool.visit(&d.summary);
+                pool.visit(&d.rationale);
+            }
+            for b in &p.open_blockers {
+                pool.visit(&b.id);
+                pool.visit(&b.summary);
+                if let Some(ref o) = b.owner {
+                    pool.visit(o);
+                }
+            }
+            for f in &p.verified_files {
+                pool.visit(&f.path);
+                if let Some(ref sha) = f.sha256_prefix {
+                    pool.visit(sha);
+                }
+            }
+            for act in &p.next_actions {
+                pool.visit(act);
+            }
+        }
+        Document::ToolPolicy(t) => {
+            pool.visit(&t.id);
+            pool.visit(&t.subject);
+            for h in &t.allow_hosts {
+                pool.visit(h);
+            }
+            for p in &t.allow_paths {
+                pool.visit(p);
+            }
+            for c in &t.allow_commands {
+                pool.visit(c);
+            }
+            for pred in &t.audit_filters {
+                collect_leaf_strings(pred, &mut pool);
             }
         }
     }
@@ -614,6 +676,94 @@ pub fn encode_wire(doc: &Document) -> Vec<u8> {
                 }
             }
         }
+        Document::PeerHandoff(p) => {
+            writer.write_str(&p.id);
+            writer.write_str(&p.from_session);
+            writer.write_str(&p.to_session);
+            writer.out.push(p.status.wire_code());
+
+            write_uvarint(&mut writer.out, p.active_facts.len() as u64);
+            for f in &p.active_facts {
+                writer.write_str(&f.key);
+                writer.write_scalar(&f.value);
+                writer.write_str(&f.source);
+            }
+
+            write_uvarint(&mut writer.out, p.superseded_claims.len() as u64);
+            for c in &p.superseded_claims {
+                let flags = c.disposition.wire_code() | (u8::from(c.replaced_by.is_some()) << 4);
+                writer.out.push(flags);
+                writer.write_str(&c.key);
+                writer.write_scalar(&c.value);
+                writer.write_str(&c.reason);
+                if let Some(ref rep) = c.replaced_by {
+                    writer.write_str(rep);
+                }
+            }
+
+            write_uvarint(&mut writer.out, p.decisions.len() as u64);
+            for d in &p.decisions {
+                writer.out.push(d.status.wire_code());
+                writer.write_str(&d.id);
+                writer.write_str(&d.summary);
+                writer.write_str(&d.rationale);
+            }
+
+            write_uvarint(&mut writer.out, p.open_blockers.len() as u64);
+            for b in &p.open_blockers {
+                let flags = u8::from(b.resolved) | (u8::from(b.owner.is_some()) << 1);
+                writer.out.push(flags);
+                writer.write_str(&b.id);
+                writer.write_str(&b.summary);
+                if let Some(ref own) = b.owner {
+                    writer.write_str(own);
+                }
+            }
+
+            write_uvarint(&mut writer.out, p.verified_files.len() as u64);
+            for f in &p.verified_files {
+                let cs_bits = match f.check_status {
+                    None => 0x00,
+                    Some(cs) => 0x04 | (cs.wire_code() << 4),
+                };
+                let flags = u8::from(f.sha256_prefix.is_some()) | cs_bits;
+                writer.out.push(flags);
+                writer.write_str(&f.path);
+                if let Some(ref sha) = f.sha256_prefix {
+                    writer.write_str(sha);
+                }
+            }
+
+            write_uvarint(&mut writer.out, p.next_actions.len() as u64);
+            for act in &p.next_actions {
+                writer.write_str(act);
+            }
+        }
+        Document::ToolPolicy(t) => {
+            writer.write_str(&t.id);
+            writer.write_str(&t.subject);
+            writer.out.push(t.on_violation.wire_code());
+            write_uvarint(&mut writer.out, t.max_steps as u64);
+            write_uvarint(&mut writer.out, t.max_tokens as u64);
+            write_uvarint(&mut writer.out, t.rate_per_min as u64);
+
+            write_uvarint(&mut writer.out, t.allow_hosts.len() as u64);
+            for h in &t.allow_hosts {
+                writer.write_str(h);
+            }
+            write_uvarint(&mut writer.out, t.allow_paths.len() as u64);
+            for p in &t.allow_paths {
+                writer.write_str(p);
+            }
+            write_uvarint(&mut writer.out, t.allow_commands.len() as u64);
+            for c in &t.allow_commands {
+                writer.write_str(c);
+            }
+            write_uvarint(&mut writer.out, t.audit_filters.len() as u64);
+            for pred in &t.audit_filters {
+                writer.write_leaf(pred);
+            }
+        }
     }
 
     let payload = writer.out;
@@ -916,6 +1066,200 @@ pub fn decode_wire(bytes: &[u8]) -> Result<Document, WireError> {
                 checks,
             })
         }
+        SchemaKind::PeerHandoffV1 => {
+            let id = reader.read_str()?;
+            let from_session = reader.read_str()?;
+            let to_session = reader.read_str()?;
+            let st_code = reader.read_u8()?;
+            let status =
+                PeerHandoffStatus::from_wire_code(st_code).ok_or(WireError::InvalidTag {
+                    kind: "peer_handoff_status",
+                    code: st_code,
+                })?;
+
+            let af_len = reader.read_uvarint()? as usize;
+            let mut active_facts = Vec::with_capacity(af_len.min(32));
+            for _ in 0..af_len {
+                let key = reader.read_str()?;
+                let value = reader.read_scalar()?;
+                let source = reader.read_str()?;
+                active_facts.push(ActiveFactItem { key, value, source });
+            }
+
+            let sc_len = reader.read_uvarint()? as usize;
+            let mut superseded_claims = Vec::with_capacity(sc_len.min(32));
+            for _ in 0..sc_len {
+                let flags = reader.read_u8()?;
+                let disp = ClaimDisposition::from_wire_code(flags & 0x0F).ok_or(
+                    WireError::InvalidTag {
+                        kind: "claim_disposition",
+                        code: flags & 0x0F,
+                    },
+                )?;
+                let has_rep = ((flags >> 4) & 0x01) == 1;
+                let key = reader.read_str()?;
+                let value = reader.read_scalar()?;
+                let reason = reader.read_str()?;
+                let replaced_by = if has_rep {
+                    Some(reader.read_str()?)
+                } else {
+                    None
+                };
+                superseded_claims.push(SupersededClaimItem {
+                    key,
+                    value,
+                    disposition: disp,
+                    reason,
+                    replaced_by,
+                });
+            }
+
+            let dec_len = reader.read_uvarint()? as usize;
+            let mut decisions = Vec::with_capacity(dec_len.min(16));
+            for _ in 0..dec_len {
+                let st_c = reader.read_u8()?;
+                let d_status =
+                    PeerDecisionStatus::from_wire_code(st_c).ok_or(WireError::InvalidTag {
+                        kind: "peer_decision_status",
+                        code: st_c,
+                    })?;
+                let did = reader.read_str()?;
+                let summary = reader.read_str()?;
+                let rationale = reader.read_str()?;
+                decisions.push(PeerDecisionItem {
+                    id: did,
+                    summary,
+                    status: d_status,
+                    rationale,
+                });
+            }
+
+            let blk_len = reader.read_uvarint()? as usize;
+            let mut open_blockers = Vec::with_capacity(blk_len.min(16));
+            for _ in 0..blk_len {
+                let flags = reader.read_u8()?;
+                if (flags & !0x03) != 0 {
+                    return Err(WireError::InvalidTag {
+                        kind: "peer_blocker_flags",
+                        code: flags,
+                    });
+                }
+                let resolved = (flags & 0x01) == 1;
+                let has_owner = ((flags >> 1) & 0x01) == 1;
+                let bid = reader.read_str()?;
+                let summary = reader.read_str()?;
+                let owner = if has_owner {
+                    Some(reader.read_str()?)
+                } else {
+                    None
+                };
+                open_blockers.push(PeerBlockerItem {
+                    id: bid,
+                    summary,
+                    resolved,
+                    owner,
+                });
+            }
+
+            let vf_len = reader.read_uvarint()? as usize;
+            let mut verified_files = Vec::with_capacity(vf_len.min(32));
+            for _ in 0..vf_len {
+                let flags = reader.read_u8()?;
+                let has_sha = (flags & 0x01) == 1;
+                let has_cs = (flags & 0x04) != 0;
+                let check_status = if has_cs {
+                    let cs_code = (flags >> 4) & 0x0F;
+                    Some(
+                        FileCheckStatus::from_wire_code(cs_code).ok_or(WireError::InvalidTag {
+                            kind: "file_check_status",
+                            code: cs_code,
+                        })?,
+                    )
+                } else {
+                    None
+                };
+                let path = reader.read_str()?;
+                let sha256_prefix = if has_sha {
+                    Some(reader.read_str()?)
+                } else {
+                    None
+                };
+                verified_files.push(VerifiedFileItem {
+                    path,
+                    sha256_prefix,
+                    check_status,
+                });
+            }
+
+            let na_len = reader.read_uvarint()? as usize;
+            let mut next_actions = Vec::with_capacity(na_len.min(12));
+            for _ in 0..na_len {
+                next_actions.push(reader.read_str()?);
+            }
+
+            Document::PeerHandoff(PeerHandoffDoc {
+                id,
+                comment: None,
+                from_session,
+                to_session,
+                status,
+                active_facts,
+                superseded_claims,
+                decisions,
+                open_blockers,
+                verified_files,
+                next_actions,
+            })
+        }
+        SchemaKind::ToolPolicyV1 => {
+            let id = reader.read_str()?;
+            let subject = reader.read_str()?;
+            let ov_code = reader.read_u8()?;
+            let on_violation =
+                OnViolation::from_wire_code(ov_code).ok_or(WireError::InvalidTag {
+                    kind: "on_violation",
+                    code: ov_code,
+                })?;
+            let max_steps = reader.read_uvarint()? as u32;
+            let max_tokens = reader.read_uvarint()? as u32;
+            let rate_per_min = reader.read_uvarint()? as u32;
+
+            let hosts_len = reader.read_uvarint()? as usize;
+            let mut allow_hosts = Vec::with_capacity(hosts_len.min(32));
+            for _ in 0..hosts_len {
+                allow_hosts.push(reader.read_str()?);
+            }
+            let paths_len = reader.read_uvarint()? as usize;
+            let mut allow_paths = Vec::with_capacity(paths_len.min(32));
+            for _ in 0..paths_len {
+                allow_paths.push(reader.read_str()?);
+            }
+            let cmds_len = reader.read_uvarint()? as usize;
+            let mut allow_commands = Vec::with_capacity(cmds_len.min(32));
+            for _ in 0..cmds_len {
+                allow_commands.push(reader.read_str()?);
+            }
+            let filters_len = reader.read_uvarint()? as usize;
+            let mut audit_filters = Vec::with_capacity(filters_len.min(16));
+            for _ in 0..filters_len {
+                audit_filters.push(reader.read_leaf()?);
+            }
+
+            Document::ToolPolicy(ToolPolicyDoc {
+                id,
+                description: None,
+                comment: None,
+                subject,
+                allow_hosts,
+                allow_paths,
+                allow_commands,
+                max_steps,
+                max_tokens,
+                rate_per_min,
+                audit_filters,
+                on_violation,
+            })
+        }
     };
 
     if reader.pos != reader.buf.len() {
@@ -1126,6 +1470,126 @@ pub fn encode_sig_text(doc: &Document) -> Value {
                     Value::Array(blockers),
                     Value::Array(files),
                     Value::Array(checks),
+                ]),
+            ])
+        }
+        Document::PeerHandoff(p) => {
+            let active_facts: Vec<Value> = p
+                .active_facts
+                .iter()
+                .map(|f| {
+                    Value::Array(vec![
+                        Value::String(f.key.clone()),
+                        f.value.to_json(),
+                        Value::String(f.source.clone()),
+                    ])
+                })
+                .collect();
+            let superseded_claims: Vec<Value> = p
+                .superseded_claims
+                .iter()
+                .map(|c| {
+                    let mut row = vec![
+                        Value::String(c.key.clone()),
+                        c.value.to_json(),
+                        Value::String(c.disposition.sig_short().into()),
+                        Value::String(c.reason.clone()),
+                    ];
+                    if let Some(ref rep) = c.replaced_by {
+                        row.push(Value::String(rep.clone()));
+                    }
+                    Value::Array(row)
+                })
+                .collect();
+            let decisions: Vec<Value> = p
+                .decisions
+                .iter()
+                .map(|d| {
+                    Value::Array(vec![
+                        Value::String(d.id.clone()),
+                        Value::String(d.status.sig_short().into()),
+                        Value::String(d.summary.clone()),
+                        Value::String(d.rationale.clone()),
+                    ])
+                })
+                .collect();
+            let open_blockers: Vec<Value> = p
+                .open_blockers
+                .iter()
+                .map(|b| {
+                    let mut row = vec![
+                        Value::String(b.id.clone()),
+                        Value::from(u8::from(b.resolved)),
+                        Value::String(b.summary.clone()),
+                    ];
+                    if let Some(ref own) = b.owner {
+                        row.push(Value::String(own.clone()));
+                    }
+                    Value::Array(row)
+                })
+                .collect();
+            let verified_files: Vec<Value> = p
+                .verified_files
+                .iter()
+                .map(|f| {
+                    let mut row = vec![Value::String(f.path.clone())];
+                    match (&f.sha256_prefix, f.check_status) {
+                        (Some(sha), Some(cs)) => {
+                            row.push(Value::String(sha.clone()));
+                            row.push(Value::String(cs.sig_short().into()));
+                        }
+                        (Some(sha), None) => {
+                            row.push(Value::String(sha.clone()));
+                        }
+                        (None, Some(cs)) => {
+                            row.push(Value::Null);
+                            row.push(Value::String(cs.sig_short().into()));
+                        }
+                        (None, None) => {}
+                    }
+                    Value::Array(row)
+                })
+                .collect();
+            let next_actions: Vec<Value> = p
+                .next_actions
+                .iter()
+                .cloned()
+                .map(Value::String)
+                .collect();
+
+            Value::Array(vec![
+                Value::Number(Number::from(SIG_TEXT_VERSION)),
+                Value::String("ph".into()),
+                Value::Array(vec![
+                    Value::String(p.id),
+                    Value::String(p.from_session),
+                    Value::String(p.to_session),
+                    Value::String(p.status.sig_short().into()),
+                    Value::Array(active_facts),
+                    Value::Array(superseded_claims),
+                    Value::Array(decisions),
+                    Value::Array(open_blockers),
+                    Value::Array(verified_files),
+                    Value::Array(next_actions),
+                ]),
+            ])
+        }
+        Document::ToolPolicy(t) => {
+            let filters: Vec<Value> = t.audit_filters.iter().map(leaf_to_sig).collect();
+            Value::Array(vec![
+                Value::Number(Number::from(SIG_TEXT_VERSION)),
+                Value::String("tp".into()),
+                Value::Array(vec![
+                    Value::String(t.id),
+                    Value::String(t.subject),
+                    Value::Array(t.allow_hosts.into_iter().map(Value::String).collect()),
+                    Value::Array(t.allow_paths.into_iter().map(Value::String).collect()),
+                    Value::Array(t.allow_commands.into_iter().map(Value::String).collect()),
+                    Value::from(t.max_steps),
+                    Value::from(t.max_tokens),
+                    Value::from(t.rate_per_min),
+                    Value::Array(filters),
+                    Value::String(t.on_violation.sig_short().into()),
                 ]),
             ])
         }
@@ -1482,6 +1946,250 @@ pub fn decode_sig_text(packet: &Value) -> Result<Document, WireError> {
                 blockers,
                 files,
                 checks,
+            }))
+        }
+        "ph" => {
+            if body.len() != 10 {
+                return Err(WireError::InvalidSigText("ph body must have 10 elements".into()));
+            }
+            let str_at = |arr: &[Value], i: usize| -> Result<String, WireError> {
+                arr[i]
+                    .as_str()
+                    .map(String::from)
+                    .ok_or_else(|| WireError::InvalidSigText(format!("expected string at index {i}")))
+            };
+            let id = str_at(body, 0)?;
+            let from_session = str_at(body, 1)?;
+            let to_session = str_at(body, 2)?;
+            let status = PeerHandoffStatus::from_sig_short(&str_at(body, 3)?)
+                .ok_or_else(|| WireError::InvalidSigText("unknown peer-handoff status".into()))?;
+
+            let mut active_facts = Vec::new();
+            for row in body[4]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph active_facts array".into()))?
+            {
+                let r = row
+                    .as_array()
+                    .ok_or_else(|| WireError::InvalidSigText("active_fact row array".into()))?;
+                if r.len() != 3 {
+                    return Err(WireError::InvalidSigText("active_fact row len 3".into()));
+                }
+                let key = str_at(r, 0)?;
+                let value = Scalar::from_json(&r[1])
+                    .ok_or_else(|| WireError::InvalidSigText("active_fact scalar".into()))?;
+                let source = str_at(r, 2)?;
+                active_facts.push(ActiveFactItem { key, value, source });
+            }
+
+            let mut superseded_claims = Vec::new();
+            for row in body[5]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph superseded_claims array".into()))?
+            {
+                let r = row
+                    .as_array()
+                    .ok_or_else(|| WireError::InvalidSigText("superseded_claim row array".into()))?;
+                if r.len() < 4 || r.len() > 5 {
+                    return Err(WireError::InvalidSigText("superseded_claim row len 4..=5".into()));
+                }
+                let key = str_at(r, 0)?;
+                let value = Scalar::from_json(&r[1])
+                    .ok_or_else(|| WireError::InvalidSigText("superseded_claim scalar".into()))?;
+                let disposition = ClaimDisposition::from_sig_short(&str_at(r, 2)?)
+                    .ok_or_else(|| WireError::InvalidSigText("invalid claim disposition".into()))?;
+                let reason = str_at(r, 3)?;
+                let replaced_by = if r.len() == 5 {
+                    Some(str_at(r, 4)?)
+                } else {
+                    None
+                };
+                superseded_claims.push(SupersededClaimItem {
+                    key,
+                    value,
+                    disposition,
+                    reason,
+                    replaced_by,
+                });
+            }
+
+            let mut decisions = Vec::new();
+            for row in body[6]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph decisions array".into()))?
+            {
+                let r = row
+                    .as_array()
+                    .ok_or_else(|| WireError::InvalidSigText("decision row array".into()))?;
+                if r.len() != 4 {
+                    return Err(WireError::InvalidSigText("decision row len 4".into()));
+                }
+                let did = str_at(r, 0)?;
+                let d_status = PeerDecisionStatus::from_sig_short(&str_at(r, 1)?)
+                    .ok_or_else(|| WireError::InvalidSigText("invalid decision status".into()))?;
+                let summary = str_at(r, 2)?;
+                let rationale = str_at(r, 3)?;
+                decisions.push(PeerDecisionItem {
+                    id: did,
+                    summary,
+                    status: d_status,
+                    rationale,
+                });
+            }
+
+            let mut open_blockers = Vec::new();
+            for row in body[7]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph open_blockers array".into()))?
+            {
+                let r = row
+                    .as_array()
+                    .ok_or_else(|| WireError::InvalidSigText("blocker row array".into()))?;
+                if r.len() < 3 || r.len() > 4 {
+                    return Err(WireError::InvalidSigText("blocker row len 3..=4".into()));
+                }
+                let bid = str_at(r, 0)?;
+                let resolved = match r[1].as_u64() {
+                    Some(0) => false,
+                    Some(1) => true,
+                    _ => {
+                        return Err(WireError::InvalidSigText(
+                            "blocker resolved must be 0 or 1".into(),
+                        ))
+                    }
+                };
+                let summary = str_at(r, 2)?;
+                let owner = if r.len() == 4 {
+                    Some(str_at(r, 3)?)
+                } else {
+                    None
+                };
+                open_blockers.push(PeerBlockerItem {
+                    id: bid,
+                    summary,
+                    resolved,
+                    owner,
+                });
+            }
+
+            let mut verified_files = Vec::new();
+            for row in body[8]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph verified_files array".into()))?
+            {
+                let r = row
+                    .as_array()
+                    .ok_or_else(|| WireError::InvalidSigText("verified_file row array".into()))?;
+                if r.len() < 2 || r.len() > 3 {
+                    return Err(WireError::InvalidSigText("verified_file row len 2..=3".into()));
+                }
+                let path = str_at(r, 0)?;
+                let sha256_prefix = if r[1].is_null() {
+                    None
+                } else {
+                    Some(str_at(r, 1)?)
+                };
+                let check_status = if r.len() == 3 && !r[2].is_null() {
+                    Some(
+                        FileCheckStatus::from_sig_short(&str_at(r, 2)?)
+                            .ok_or_else(|| WireError::InvalidSigText("invalid check_status".into()))?,
+                    )
+                } else {
+                    None
+                };
+                verified_files.push(VerifiedFileItem {
+                    path,
+                    sha256_prefix,
+                    check_status,
+                });
+            }
+
+            let next_actions = body[9]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("ph next_actions array".into()))?
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(String::from)
+                        .ok_or_else(|| WireError::InvalidSigText("next_action string".into()))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+
+            Ok(Document::PeerHandoff(PeerHandoffDoc {
+                id,
+                comment: None,
+                from_session,
+                to_session,
+                status,
+                active_facts,
+                superseded_claims,
+                decisions,
+                open_blockers,
+                verified_files,
+                next_actions,
+            }))
+        }
+        "tp" => {
+            if body.len() != 10 {
+                return Err(WireError::InvalidSigText("tp body must have 10 elements".into()));
+            }
+            let str_at = |arr: &[Value], i: usize| -> Result<String, WireError> {
+                arr[i]
+                    .as_str()
+                    .map(String::from)
+                    .ok_or_else(|| WireError::InvalidSigText(format!("expected string at index {i}")))
+            };
+            let str_vec = |v: &Value, label: &str| -> Result<Vec<String>, WireError> {
+                v.as_array()
+                    .ok_or_else(|| WireError::InvalidSigText(format!("tp {label} array")))?
+                    .iter()
+                    .map(|item| {
+                        item.as_str()
+                            .map(String::from)
+                            .ok_or_else(|| WireError::InvalidSigText(format!("tp {label} string")))
+                    })
+                    .collect()
+            };
+            let id = str_at(body, 0)?;
+            let subject = str_at(body, 1)?;
+            let allow_hosts = str_vec(&body[2], "allow_hosts")?;
+            let allow_paths = str_vec(&body[3], "allow_paths")?;
+            let allow_commands = str_vec(&body[4], "allow_commands")?;
+            let max_steps = body[5]
+                .as_u64()
+                .ok_or_else(|| WireError::InvalidSigText("tp max_steps int".into()))?
+                as u32;
+            let max_tokens = body[6]
+                .as_u64()
+                .ok_or_else(|| WireError::InvalidSigText("tp max_tokens int".into()))?
+                as u32;
+            let rate_per_min = body[7]
+                .as_u64()
+                .ok_or_else(|| WireError::InvalidSigText("tp rate_per_min int".into()))?
+                as u32;
+            let mut audit_filters = Vec::new();
+            for row in body[8]
+                .as_array()
+                .ok_or_else(|| WireError::InvalidSigText("tp audit_filters array".into()))?
+            {
+                audit_filters.push(leaf_from_sig(row)?);
+            }
+            let on_violation = OnViolation::from_sig_short(&str_at(body, 9)?)
+                .ok_or_else(|| WireError::InvalidSigText("invalid on_violation".into()))?;
+
+            Ok(Document::ToolPolicy(ToolPolicyDoc {
+                id,
+                description: None,
+                comment: None,
+                subject,
+                allow_hosts,
+                allow_paths,
+                allow_commands,
+                max_steps,
+                max_tokens,
+                rate_per_min,
+                audit_filters,
+                on_violation,
             }))
         }
         other => Err(WireError::InvalidSigText(format!("unknown SIG kind `{other}`"))),

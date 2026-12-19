@@ -10,7 +10,7 @@ import tiktoken
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN = ROOT / "target" / "debug" / "sig-dsl"
-SCHEMA_CAP_TOKENS = 5500
+SCHEMA_CAP_TOKENS = 2500
 
 
 def run_cli(*args: str, stdin_text: str | None = None) -> bytes:
@@ -42,7 +42,7 @@ def main() -> int:
             "tokens_pretty_cl100k": tok_pretty,
             "bytes_minified": len(minified.encode("utf-8")),
             "tokens_minified_cl100k": tok_min,
-            "under_5500_cap": tok_pretty <= SCHEMA_CAP_TOKENS,
+            "under_2500_cap": tok_pretty <= SCHEMA_CAP_TOKENS,
         }
 
     fixtures = []

@@ -1,9 +1,11 @@
 use crate::error::{join_pointer, semantic_codes, Diagnostic, Stage};
 use crate::model::{
-    BlockerItem, CheckItem, CheckOutcomeKind, DecisionItem, DecisionStatus, Document, EmitAction,
-    EmitSpec, EventSource, ExtractItem, FactItem, FactStatus, FileAction, FileItem, HandoffDoc,
-    HandoffStatus, LeafPredicate, PredicateOp, PredicateValue, Scalar, SchemaKind, Severity,
-    TaskSpec, WakeGateDoc, WhenClause,
+    ActiveFactItem, BlockerItem, CheckItem, CheckOutcomeKind, ClaimDisposition, DecisionItem,
+    DecisionStatus, Document, EmitAction, EmitSpec, EventSource, ExtractItem, FactItem, FactStatus,
+    FileAction, FileCheckStatus, FileItem, HandoffDoc, HandoffStatus, LeafPredicate, OnViolation,
+    PeerBlockerItem, PeerDecisionItem, PeerDecisionStatus, PeerHandoffDoc, PeerHandoffStatus,
+    PredicateOp, PredicateValue, Scalar, SchemaKind, Severity, SupersededClaimItem, TaskSpec,
+    ToolPolicyDoc, VerifiedFileItem, WakeGateDoc, WhenClause,
 };
 use crate::read::{parse_read, ReadStep};
 use serde_json::{Map, Value};
@@ -17,6 +19,8 @@ pub fn validate_semantic(kind: SchemaKind, root: &Value) -> Result<Document, Vec
     match kind {
         SchemaKind::WakeGateV1 => validate_wake_gate_semantic(obj).map(Document::WakeGate),
         SchemaKind::HandoffV1 => validate_handoff_semantic(obj).map(Document::Handoff),
+        SchemaKind::PeerHandoffV1 => validate_peer_handoff_semantic(obj).map(Document::PeerHandoff),
+        SchemaKind::ToolPolicyV1 => validate_tool_policy_semantic(obj).map(Document::ToolPolicy),
     }
 }
 
@@ -598,5 +602,612 @@ fn validate_handoff_semantic(obj: &Map<String, Value>) -> Result<HandoffDoc, Vec
         blockers,
         files,
         checks,
+    })
+}
+
+fn validate_peer_handoff_semantic(
+    obj: &Map<String, Value>,
+) -> Result<PeerHandoffDoc, Vec<Diagnostic>> {
+    let mut diags = Vec::new();
+
+    let id = obj["id"].as_str().unwrap().to_string();
+    let comment = obj.get("comment").and_then(Value::as_str).map(String::from);
+    let from_session = obj["from_session"].as_str().unwrap().to_string();
+    let to_session = obj["to_session"].as_str().unwrap().to_string();
+    let status = PeerHandoffStatus::from_str(obj["status"].as_str().unwrap()).unwrap();
+
+    check_non_blank(&from_session, "/from_session", "from_session", &mut diags);
+    check_non_blank(&to_session, "/to_session", "to_session", &mut diags);
+    if status == PeerHandoffStatus::Handoff && from_session == to_session {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::INVALID_PEER_HANDOFF_STATE,
+            "/to_session",
+            format!("Handoff `from_session` and `to_session` cannot both be `{from_session}` when status is `handoff`"),
+            "Set `to_session` to a distinct receiving session or change `status` to `in_progress`.",
+        ));
+    }
+
+    // Active facts: unique keys, non-blank source.
+    let mut active_facts = Vec::new();
+    let mut active_keys: HashSet<String> = HashSet::new();
+    for (idx, item) in obj["active_facts"].as_array().unwrap().iter().enumerate() {
+        let f_obj = item.as_object().unwrap();
+        let p = join_pointer("/active_facts", &idx.to_string());
+        let key = f_obj["key"].as_str().unwrap().to_string();
+        let value = Scalar::from_json(&f_obj["value"]).expect("Stage 2 verified scalar");
+        let source = f_obj["source"].as_str().unwrap().to_string();
+
+        check_non_blank(&source, &join_pointer(&p, "source"), "Fact source", &mut diags);
+        if !active_keys.insert(key.clone()) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::DUPLICATE_FACT_KEY,
+                join_pointer(&p, "key"),
+                format!("Duplicate active fact key `{key}`"),
+                "Keep a single authoritative entry per key in `active_facts`.",
+            ));
+        }
+        active_facts.push(ActiveFactItem { key, value, source });
+    }
+
+    // Superseded / refuted claims: unique keys, disjoint from active_facts, valid replaced_by.
+    let mut superseded_claims = Vec::new();
+    let mut seen_superseded: HashSet<String> = HashSet::new();
+    for (idx, item) in obj["superseded_claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let c_obj = item.as_object().unwrap();
+        let p = join_pointer("/superseded_claims", &idx.to_string());
+        let key = c_obj["key"].as_str().unwrap().to_string();
+        let value = Scalar::from_json(&c_obj["value"]).expect("Stage 2 verified scalar");
+        let disposition =
+            ClaimDisposition::from_str(c_obj["disposition"].as_str().unwrap()).unwrap();
+        let reason = c_obj["reason"].as_str().unwrap().to_string();
+        let replaced_by = c_obj
+            .get("replaced_by")
+            .and_then(Value::as_str)
+            .map(String::from);
+
+        check_non_blank(&reason, &join_pointer(&p, "reason"), "Claim reason", &mut diags);
+        if !seen_superseded.insert(key.clone()) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::DUPLICATE_FACT_KEY,
+                join_pointer(&p, "key"),
+                format!("Duplicate superseded/refuted claim key `{key}`"),
+                "Assign each superseded or refuted claim a unique key.",
+            ));
+        }
+        if active_keys.contains(&key) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::ACTIVE_SUPERSEDED_CONTRADICTION,
+                join_pointer(&p, "key"),
+                format!(
+                    "Contradictory fact key `{key}` appears in both `active_facts` and `superseded_claims` ({})",
+                    disposition.as_str()
+                ),
+                "Give superseded/refuted claims a distinct historical key (e.g. `port_old` replaced_by `port_active`) or remove the conflicting entry.",
+            ));
+        }
+        if let Some(ref rep) = replaced_by {
+            let rp = join_pointer(&p, "replaced_by");
+            if rep == &key {
+                diags.push(Diagnostic::new(
+                    Stage::Semantic,
+                    semantic_codes::INVALID_FACT_SUPERSEDES,
+                    rp,
+                    format!("Superseded claim `{key}` cannot be replaced by itself"),
+                    "Point `replaced_by` to a distinct authoritative key in `active_facts`.",
+                ));
+            } else if !active_keys.contains(rep) {
+                diags.push(Diagnostic::new(
+                    Stage::Semantic,
+                    semantic_codes::INVALID_FACT_SUPERSEDES,
+                    rp,
+                    format!(
+                        "Superseded claim `{key}` references `replaced_by: \"{rep}\"`, which is not in `active_facts`"
+                    ),
+                    format!("Add `{rep}` to `active_facts` or remove `replaced_by`."),
+                ));
+            }
+        }
+        superseded_claims.push(SupersededClaimItem {
+            key,
+            value,
+            disposition,
+            reason,
+            replaced_by,
+        });
+    }
+
+    // Decisions: unique ids, non-blank summary & rationale.
+    let mut decisions = Vec::new();
+    let mut seen_decisions = HashSet::new();
+    for (idx, item) in obj["decisions"].as_array().unwrap().iter().enumerate() {
+        let d_obj = item.as_object().unwrap();
+        let p = join_pointer("/decisions", &idx.to_string());
+        let did = d_obj["id"].as_str().unwrap().to_string();
+        let summary = d_obj["summary"].as_str().unwrap().to_string();
+        let d_status = PeerDecisionStatus::from_str(d_obj["status"].as_str().unwrap()).unwrap();
+        let rationale = d_obj["rationale"].as_str().unwrap().to_string();
+
+        check_non_blank(
+            &summary,
+            &join_pointer(&p, "summary"),
+            "Decision summary",
+            &mut diags,
+        );
+        check_non_blank(
+            &rationale,
+            &join_pointer(&p, "rationale"),
+            "Decision rationale",
+            &mut diags,
+        );
+        if !seen_decisions.insert(did.clone()) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::DUPLICATE_DECISION_ID,
+                join_pointer(&p, "id"),
+                format!("Duplicate decision id `{did}`"),
+                "Assign a unique `id` to each decision.",
+            ));
+        }
+        decisions.push(PeerDecisionItem {
+            id: did,
+            summary,
+            status: d_status,
+            rationale,
+        });
+    }
+
+    // Blockers: unique ids, non-blank summary/owner, coherent with status.
+    let mut open_blockers = Vec::new();
+    let mut seen_blockers = HashSet::new();
+    for (idx, item) in obj["open_blockers"].as_array().unwrap().iter().enumerate() {
+        let b_obj = item.as_object().unwrap();
+        let p = join_pointer("/open_blockers", &idx.to_string());
+        let bid = b_obj["id"].as_str().unwrap().to_string();
+        let summary = b_obj["summary"].as_str().unwrap().to_string();
+        let resolved = b_obj["resolved"].as_bool().unwrap();
+        let owner = b_obj.get("owner").and_then(Value::as_str).map(String::from);
+
+        check_non_blank(
+            &summary,
+            &join_pointer(&p, "summary"),
+            "Blocker summary",
+            &mut diags,
+        );
+        if let Some(ref own) = owner {
+            check_non_blank(own, &join_pointer(&p, "owner"), "Blocker owner", &mut diags);
+        }
+        if !seen_blockers.insert(bid.clone()) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::DUPLICATE_BLOCKER_ID,
+                join_pointer(&p, "id"),
+                format!("Duplicate blocker id `{bid}`"),
+                "Assign a unique `id` to each blocker.",
+            ));
+        }
+        open_blockers.push(PeerBlockerItem {
+            id: bid,
+            summary,
+            resolved,
+            owner,
+        });
+    }
+
+    let unresolved_count = open_blockers.iter().filter(|b| !b.resolved).count();
+    if status == PeerHandoffStatus::Blocked && unresolved_count == 0 {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::BLOCKED_WITHOUT_UNRESOLVED_BLOCKER,
+            "/status",
+            "Status is `blocked`, but `open_blockers` contains no unresolved (`resolved: false`) entries",
+            "Add at least one blocker with `resolved: false` or change `status` to `in_progress`/`handoff`.",
+        ));
+    }
+    if status == PeerHandoffStatus::Done && unresolved_count > 0 {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::DONE_WITH_UNRESOLVED_BLOCKER,
+            "/status",
+            format!("Status is `done`, but {unresolved_count} blocker(s) remain unresolved"),
+            "Mark blockers `resolved: true` or change `status` to `blocked`/`in_progress`.",
+        ));
+    }
+
+    // Verified files: clean relative path, unique path, must carry sha256_prefix and/or check_status.
+    let mut verified_files = Vec::new();
+    let mut seen_files = HashSet::new();
+    for (idx, item) in obj["verified_files"].as_array().unwrap().iter().enumerate() {
+        let f_obj = item.as_object().unwrap();
+        let p = join_pointer("/verified_files", &idx.to_string());
+        let path = f_obj["path"].as_str().unwrap().to_string();
+        let sha256_prefix = f_obj
+            .get("sha256_prefix")
+            .and_then(Value::as_str)
+            .map(String::from);
+        let check_status = f_obj
+            .get("check_status")
+            .and_then(Value::as_str)
+            .map(|s| FileCheckStatus::from_str(s).unwrap());
+
+        if !is_safe_relative_path(&path) || path.starts_with('~') {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::UNSAFE_FILE_PATH,
+                join_pointer(&p, "path"),
+                format!("File path `{path}` must be a clean relative path without leading `/`, `~`, `\\`, `.`, or `..`"),
+                "Use a repository-relative forward-slash path such as `crates/sig-dsl-core/src/lib.rs`.",
+            ));
+        }
+        if !seen_files.insert(path.clone()) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::DUPLICATE_FILE_PATH,
+                join_pointer(&p, "path"),
+                format!("Duplicate verified file path `{path}`"),
+                "Keep a single entry per repository file path in `verified_files`.",
+            ));
+        }
+        if sha256_prefix.is_none() && check_status.is_none() {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::MISSING_FILE_VERIFICATION,
+                &p,
+                format!("Verified file `{path}` must specify `sha256_prefix`, `check_status`, or both"),
+                "Add a lowercase hex `sha256_prefix` (8..64 chars) and/or `check_status` (`pass`|`fail`|`pending`|`verified`).",
+            ));
+        }
+        verified_files.push(VerifiedFileItem {
+            path,
+            sha256_prefix,
+            check_status,
+        });
+    }
+
+    if status == PeerHandoffStatus::Done
+        && verified_files
+            .iter()
+            .any(|f| f.check_status == Some(FileCheckStatus::Fail))
+    {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::DONE_WITH_FAILED_CHECK,
+            "/status",
+            "Status is `done`, but one or more `verified_files` entries have `check_status: \"fail\"`",
+            "Fix failing file checks or change `status` to `in_progress`/`blocked`.",
+        ));
+    }
+
+    // Next actions: non-blank strings; required >= 1 unless status == done.
+    let mut next_actions = Vec::new();
+    for (idx, item) in obj["next_actions"].as_array().unwrap().iter().enumerate() {
+        let act = item.as_str().unwrap().to_string();
+        check_non_blank(
+            &act,
+            &join_pointer("/next_actions", &idx.to_string()),
+            "Next action",
+            &mut diags,
+        );
+        next_actions.push(act);
+    }
+    if status != PeerHandoffStatus::Done && next_actions.is_empty() {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::INVALID_PEER_HANDOFF_STATE,
+            "/next_actions",
+            format!("Status `{}` requires at least one entry in `next_actions`", status.as_str()),
+            "Add at least one concrete next step for the receiving session, or set `status` to `done`.",
+        ));
+    }
+
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+
+    Ok(PeerHandoffDoc {
+        id,
+        comment,
+        from_session,
+        to_session,
+        status,
+        active_facts,
+        superseded_claims,
+        decisions,
+        open_blockers,
+        verified_files,
+        next_actions,
+    })
+}
+
+fn validate_allow_host(entry: &str, path: &str, diags: &mut Vec<Diagnostic>) {
+    if entry.trim() != entry || entry.is_empty() || entry.bytes().any(|b| b.is_ascii_whitespace()) {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Host allowlist entry `{entry}` must not be blank or contain whitespace"),
+            "Provide an exact lowercase hostname or `host:port` (e.g. `spark1.tail1af4ee.ts.net:8888`).",
+        ));
+        return;
+    }
+    if entry.contains('*') || entry.contains('?') {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Wildcard host pattern `{entry}` is forbidden in `allow_hosts`"),
+            "Enumerate exact allowlisted hostnames instead of wildcard `*` or `?` patterns.",
+        ));
+        return;
+    }
+    if entry.contains("://") || entry.contains('/') || entry.contains('@') || entry.contains('\\') {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Host entry `{entry}` must be a bare hostname or `host:port` without schemes, paths, or credentials"),
+            "Strip URL schemes (`https://`), credentials, and path suffixes from `allow_hosts`.",
+        ));
+        return;
+    }
+
+    let (host, port_opt) = match entry.rsplit_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (entry, None),
+    };
+
+    if host.is_empty() || host.contains(':') {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Malformed host specification `{entry}` in `allow_hosts`"),
+            "Use a lowercase DNS hostname or IPv4 address with optional `:port`.",
+        ));
+        return;
+    }
+    if matches!(host, "0.0.0.0" | "255.255.255.255") {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Unspecified or broadcast address `{host}` is forbidden in `allow_hosts`"),
+            "Specify a concrete loopback or target hostname instead of `0.0.0.0`.",
+        ));
+        return;
+    }
+    if host.starts_with('.') || host.ends_with('.') || host.contains("..") {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Invalid hostname `{host}` in `allow_hosts`"),
+            "Use dot-separated lowercase alphanumeric labels (no leading/trailing/double dots).",
+        ));
+        return;
+    }
+    let valid_labels = host.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
+    if !valid_labels {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_HOST_POLICY,
+            path,
+            format!("Hostname `{host}` contains disallowed or uppercase characters"),
+            "Use lowercase ASCII letters, digits, hyphens, and dots only (e.g. `api.github.com`).",
+        ));
+        return;
+    }
+    if let Some(port_s) = port_opt {
+        let valid_port = !port_s.is_empty()
+            && !(port_s.len() > 1 && port_s.starts_with('0'))
+            && port_s.bytes().all(|b| b.is_ascii_digit())
+            && port_s.parse::<u16>().map(|p| p >= 1).unwrap_or(false);
+        if !valid_port {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::UNSAFE_HOST_POLICY,
+                path,
+                format!("Invalid port `{port_s}` in host entry `{entry}`"),
+                "Specify a valid TCP port between 1 and 65535.",
+            ));
+        }
+    }
+}
+
+fn is_safe_policy_path(p: &str) -> bool {
+    is_safe_relative_path(p)
+        && !p.starts_with('~')
+        && !p.contains('*')
+        && !p.contains('?')
+}
+
+fn validate_allow_command(entry: &str, path: &str, diags: &mut Vec<Diagnostic>) {
+    if entry.trim() != entry || entry.is_empty() {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_COMMAND_POLICY,
+            path,
+            format!("Command allowlist entry `{entry}` must not be blank or padded with spaces"),
+            "Provide an exact command name or `command subcommand` entry such as `cargo test`.",
+        ));
+        return;
+    }
+    if entry.contains('*') || entry.contains('?') {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_COMMAND_POLICY,
+            path,
+            format!("Wildcard command pattern `{entry}` is forbidden in `allow_commands`"),
+            "Enumerate explicit commands (e.g. `cargo test`, `git status`) instead of wildcard `*` or `?`.",
+        ));
+        return;
+    }
+    if entry.contains('/') || entry.contains('\\') || entry.contains("..") {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_COMMAND_POLICY,
+            path,
+            format!("Command entry `{entry}` must not contain path separators or traversal (`/`/`\\`/`..`)"),
+            "Allowlist bare command names resolved via safe PATH (e.g. `cargo test`), not `/bin/sh` or relative paths.",
+        ));
+        return;
+    }
+    let has_shell_meta = entry.bytes().any(|b| {
+        b < 0x20
+            || b == 0x7F
+            || matches!(
+                b,
+                b';' | b'|'
+                    | b'&'
+                    | b'$'
+                    | b'`'
+                    | b'('
+                    | b')'
+                    | b'{'
+                    | b'}'
+                    | b'<'
+                    | b'>'
+                    | b'\''
+                    | b'"'
+                    | b'!'
+                    | b'#'
+                    | b'='
+            )
+    });
+    if has_shell_meta || entry.contains("  ") {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_COMMAND_POLICY,
+            path,
+            format!("Command entry `{entry}` contains forbidden shell metacharacters or irregular spacing"),
+            "Remove shell operators (`;`, `|`, `&`, `$`, quotes, redirects) and use 1..3 space-separated tokens.",
+        ));
+        return;
+    }
+
+    let tokens: Vec<&str> = entry.split(' ').collect();
+    if tokens.is_empty() || tokens.len() > 3 {
+        diags.push(Diagnostic::new(
+            Stage::Semantic,
+            semantic_codes::UNSAFE_COMMAND_POLICY,
+            path,
+            format!("Command entry `{entry}` has {} tokens; allowed range is 1..=3", tokens.len()),
+            "Limit each `allow_commands` entry to 1..3 tokens (e.g. `cargo test` or `git diff`).",
+        ));
+        return;
+    }
+    for tok in tokens {
+        let bytes = tok.as_bytes();
+        let valid_tok = !bytes.is_empty()
+            && bytes.len() <= 32
+            && bytes[0].is_ascii_alphanumeric()
+            && bytes[1..].iter().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-')
+            });
+        if !valid_tok {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::UNSAFE_COMMAND_POLICY,
+                path,
+                format!("Invalid command token `{tok}` in `allow_commands` entry `{entry}`"),
+                "Each token must start with an ASCII letter/digit (no `-flag` tokens or special characters).",
+            ));
+            return;
+        }
+    }
+}
+
+fn validate_tool_policy_semantic(
+    obj: &Map<String, Value>,
+) -> Result<ToolPolicyDoc, Vec<Diagnostic>> {
+    let mut diags = Vec::new();
+
+    let id = obj["id"].as_str().unwrap().to_string();
+    let description = obj
+        .get("description")
+        .and_then(Value::as_str)
+        .map(String::from);
+    let comment = obj.get("comment").and_then(Value::as_str).map(String::from);
+    let subject = obj["subject"].as_str().unwrap().to_string();
+    let max_steps = obj["max_steps"].as_i64().unwrap() as u32;
+    let max_tokens = obj["max_tokens"].as_i64().unwrap() as u32;
+    let rate_per_min = obj["rate_per_min"].as_i64().unwrap() as u32;
+    let on_violation = OnViolation::from_str(obj["on_violation"].as_str().unwrap()).unwrap();
+
+    let mut allow_hosts = Vec::new();
+    for (idx, item) in obj["allow_hosts"].as_array().unwrap().iter().enumerate() {
+        let host = item.as_str().unwrap().to_string();
+        validate_allow_host(&host, &join_pointer("/allow_hosts", &idx.to_string()), &mut diags);
+        allow_hosts.push(host);
+    }
+
+    let mut allow_paths = Vec::new();
+    for (idx, item) in obj["allow_paths"].as_array().unwrap().iter().enumerate() {
+        let p = item.as_str().unwrap().to_string();
+        if !is_safe_policy_path(&p) {
+            diags.push(Diagnostic::new(
+                Stage::Semantic,
+                semantic_codes::UNSAFE_FILE_PATH,
+                join_pointer("/allow_paths", &idx.to_string()),
+                format!(
+                    "Allowlist path `{p}` must be a clean repository-relative prefix without leading `/`, `~`, `\\`, `.`, `..`, or wildcards `*`/`?`"
+                ),
+                "Use a clean relative path prefix such as `crates/sig-dsl-core` or `fixtures/valid`.",
+            ));
+        }
+        allow_paths.push(p);
+    }
+
+    let mut allow_commands = Vec::new();
+    for (idx, item) in obj["allow_commands"].as_array().unwrap().iter().enumerate() {
+        let cmd = item.as_str().unwrap().to_string();
+        validate_allow_command(
+            &cmd,
+            &join_pointer("/allow_commands", &idx.to_string()),
+            &mut diags,
+        );
+        allow_commands.push(cmd);
+    }
+
+    let mut audit_filters = Vec::new();
+    for (idx, item) in obj["audit_filters"].as_array().unwrap().iter().enumerate() {
+        let p = join_pointer("/audit_filters", &idx.to_string());
+        if let Some(leaf) = check_leaf_predicate(item.as_object().unwrap(), &p, &mut diags) {
+            audit_filters.push(leaf);
+        }
+    }
+
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+
+    Ok(ToolPolicyDoc {
+        id,
+        description,
+        comment,
+        subject,
+        allow_hosts,
+        allow_paths,
+        allow_commands,
+        max_steps,
+        max_tokens,
+        rate_per_min,
+        audit_filters,
+        on_violation,
     })
 }

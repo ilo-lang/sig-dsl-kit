@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sig-dsl.local/schemas/peer-handoff/v1.schema.json",
+  "title": "Live Multi-Agent Peer Handoff Packet (peer-handoff/v1)",
+  "description": "Structured peer-bus / subagent handoff packet cleanly separating active_facts from superseded_claims (superseded or refuted), accepted vs rejected decisions, open vs resolved blockers, verified repository files, and next_actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "from_session",
+    "to_session",
+    "status",
+    "active_facts",
+    "superseded_claims",
+    "decisions",
+    "open_blockers",
+    "verified_files",
+    "next_actions"
+  ],
+  "properties": {
+    "schema": {
+      "const": "peer-handoff/v1",
+      "description": "Fixed schema identifier."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{1,63}$",
+      "minLength": 2,
+      "maxLength": 64,
+      "description": "Stable lowercase handoff identifier."
+    },
+    "comment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Optional authoring note (non-semantic; excluded from canonical content digest)."
+    },
+    "from_session": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Sending agent or peer-bus session identifier (non-blank)."
+    },
+    "to_session": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Receiving agent or peer-bus session identifier (non-blank; must differ from from_session when status is `handoff`)."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["in_progress", "blocked", "done", "handoff"],
+      "description": "Handoff lifecycle status. `blocked` requires >= 1 blocker with resolved=false; `done` forbids resolved=false blockers and check_status=`fail` files; non-done statuses require >= 1 next_action."
+    },
+    "active_facts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "description": "Currently authoritative facts with unique keys. No key may also appear in `superseded_claims`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "value", "source"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "value": { "type": ["string", "number", "boolean"] },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Evidence source or command that verified this fact."
+          }
+        }
+      }
+    },
+    "superseded_claims": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 32,
+      "description": "Claims explicitly marked `superseded` or `refuted` with unique keys disjoint from `active_facts`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "value", "disposition", "reason"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "value": { "type": ["string", "number", "boolean"] },
+          "disposition": {
+            "type": "string",
+            "enum": ["superseded", "refuted"]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Why this claim was replaced or disproved."
+          },
+          "replaced_by": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Optional key in `active_facts` that replaces this claim."
+          }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "description": "Accepted or rejected engineering decisions with unique ids and rationales.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "status", "rationale"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "status": {
+            "type": "string",
+            "enum": ["accepted", "rejected"]
+          },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "open_blockers": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "description": "Tracked blockers with unique ids and explicit boolean `resolved` state (`false` = open, `true` = resolved).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "resolved"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "resolved": { "type": "boolean" },
+          "owner": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      }
+    },
+    "verified_files": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 32,
+      "description": "Unique clean repository-relative file paths (no leading '/', '\\', '.', or '..'). Each entry must include `sha256_prefix`, `check_status`, or both.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "sha256_prefix": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "check_status": {
+            "type": "string",
+            "enum": ["pass", "fail", "pending", "verified"]
+          }
+        }
+      }
+    },
+    "next_actions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 12,
+      "description": "Ordered concrete next steps (required >= 1 unless status is `done`).",
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    }
+  }
+}
